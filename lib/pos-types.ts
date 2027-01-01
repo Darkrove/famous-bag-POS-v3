@@ -37,6 +37,8 @@ export interface PosCartItem {
 
 export interface PosCheckoutInput {
   items: PosCartItem[];
+  /** Existing Customer row selected in POS search, if any. */
+  customerId?: string | null;
   customerName: string;
   customerPhone: string;
   customerAddress: string;

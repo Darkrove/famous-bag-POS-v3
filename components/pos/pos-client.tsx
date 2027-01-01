@@ -16,11 +16,14 @@ import {
   Search,
   ShoppingBag,
   Trash2,
+  User,
+  UserCheck,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import { createPosInvoice, upsertPosProduct } from "@/actions/pos";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -32,6 +35,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -41,6 +51,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
+import { Separator } from "@/components/ui/separator";
 import {
   Sheet,
   SheetContent,
@@ -49,6 +61,8 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type {
   PosCartItem,
   PosCheckoutInput,
@@ -68,6 +82,20 @@ const WARRANTY_OPTIONS = [
 const PAYMENT_MODES = ["Cash", "Online", "Card", "Cheque"];
 const TENDER_CHIPS = [500, 1000, 2000, 5000];
 const NONE = "__none";
+
+/** Default walk-in customer when nobody is searched/selected. */
+const DEFAULT_CUSTOMER = {
+  name: "Local",
+  phone: "1234567890",
+  address: "Dombivli",
+};
+
+interface PosCustomer {
+  id: string;
+  name: string;
+  phone: string;
+  address: string;
+}
 
 // Minimal typing for the native BarcodeDetector API (not yet in TS DOM lib).
 interface DetectedBarcode {
@@ -132,6 +160,7 @@ interface SuccessState {
   items: PosCartItem[];
   customerName: string;
   phone: string;
+  isDefaultCustomer: boolean;
   paymentMode: string;
   warranty: string;
   tendered: number | null;
@@ -183,8 +212,16 @@ export function PosClient({
     "amount",
   );
   const [discountValue, setDiscountValue] = useState("");
-  const [customerName, setCustomerName] = useState("Local");
-  const [phone, setPhone] = useState("");
+  const [customerId, setCustomerId] = useState<string | null>(null);
+  const [customerName, setCustomerName] = useState(DEFAULT_CUSTOMER.name);
+  const [phone, setPhone] = useState(DEFAULT_CUSTOMER.phone);
+  const [customerAddress, setCustomerAddress] = useState(
+    DEFAULT_CUSTOMER.address,
+  );
+  const [customerSearch, setCustomerSearch] = useState("");
+  const [customerResults, setCustomerResults] = useState<PosCustomer[]>([]);
+  const [customerSearching, setCustomerSearching] = useState(false);
+  const customerSearchSeq = useRef(0);
   const [paymentMode, setPaymentMode] = useState("Cash");
   // One warranty for the whole bill; the product sheet edits this same value.
   const [warranty, setWarranty] = useState("365");
@@ -242,6 +279,72 @@ export function PosClient({
       );
     }
   }, []);
+
+  const isDefaultCustomer =
+    !customerId &&
+    customerName.trim() === DEFAULT_CUSTOMER.name &&
+    phone.trim() === DEFAULT_CUSTOMER.phone;
+
+  function resetCustomerToLocal() {
+    setCustomerId(null);
+    setCustomerName(DEFAULT_CUSTOMER.name);
+    setPhone(DEFAULT_CUSTOMER.phone);
+    setCustomerAddress(DEFAULT_CUSTOMER.address);
+    setCustomerSearch("");
+    setCustomerResults([]);
+  }
+
+  function selectCustomer(customer: PosCustomer) {
+    setCustomerId(customer.id);
+    setCustomerName(customer.name);
+    setPhone(customer.phone);
+    setCustomerAddress(customer.address);
+    setCustomerSearch("");
+    setCustomerResults([]);
+    toast.success(`Customer selected: ${customer.name}`);
+  }
+
+  /** Manual edits detach from the selected DB row (quick-add / new customer). */
+  function editCustomerField(
+    field: "name" | "phone" | "address",
+    value: string,
+  ) {
+    if (customerId) setCustomerId(null);
+    if (field === "name") setCustomerName(value);
+    if (field === "phone") setPhone(value);
+    if (field === "address") setCustomerAddress(value);
+  }
+
+  // Same customer search as Create Invoice: /api/customers by name or phone.
+  useEffect(() => {
+    const query = customerSearch.trim();
+    if (query.length < 2) {
+      setCustomerResults([]);
+      setCustomerSearching(false);
+      return;
+    }
+    const seq = ++customerSearchSeq.current;
+    setCustomerSearching(true);
+    const timer = window.setTimeout(() => {
+      fetch(`/api/customers?query=${encodeURIComponent(query)}`)
+        .then((res) => (res.ok ? res.json() : Promise.reject(new Error())))
+        .then((data: { customers?: PosCustomer[] }) => {
+          if (customerSearchSeq.current === seq)
+            setCustomerResults(data.customers ?? []);
+        })
+        .catch(() => {
+          if (customerSearchSeq.current === seq) {
+            setCustomerResults([]);
+            toast.error("Customer search failed. Please try again.");
+          }
+        })
+        .finally(() => {
+          if (customerSearchSeq.current === seq)
+            setCustomerSearching(false);
+        });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [customerSearch]);
 
   const subtotal = useMemo(
     () => bag.reduce((sum, item) => sum + item.price * item.quantity, 0),
@@ -356,17 +459,20 @@ export function PosClient({
         toast.error(`${found.name} is inactive in product master.`);
         return;
       }
+      toast.success(`Scanned: ${found.name}`);
       openProduct(found);
     } else {
+      toast.info("Unknown barcode — add this product to bill it.");
       openQuickAdd(code);
     }
   }
 
   async function startCamera() {
     if (cameraSupported === false) {
-      setCameraError(
-        "Camera is not available in this browser. Use manual entry or a USB scanner below.",
-      );
+      const message =
+        "Camera is not available in this browser. Use manual entry or a USB scanner below.";
+      setCameraError(message);
+      toast.error(message);
       return;
     }
     setCameraError("");
@@ -470,13 +576,14 @@ export function PosClient({
       stopCamera();
       const name =
         error instanceof DOMException ? error.name : "";
-      setCameraError(
+      const message =
         name === "NotAllowedError" || name === "SecurityError"
           ? "Camera permission was denied. Allow camera access for this site in browser settings (HTTPS required), then tap Start camera scan again. Manual entry / USB scanner below still work."
           : name === "NotFoundError" || name === "OverconstrainedError"
             ? "No rear camera was found on this device. Use manual entry or a USB scanner below."
-            : "Could not open the camera. Check permission (HTTPS required), then tap Start camera scan again. Manual entry / USB scanner below still work.",
-      );
+            : "Could not open the camera. Check permission (HTTPS required), then tap Start camera scan again. Manual entry / USB scanner below still work.";
+      setCameraError(message);
+      toast.error(message);
     }
   }
 
@@ -610,8 +717,14 @@ export function PosClient({
 
   function openPayment() {
     if (bag.length === 0) return;
-    if (phone.trim() && !whatsAppNumber(phone)) {
-      toast.error("Enter a valid 10-digit mobile number, or leave it blank.");
+    if (!isDefaultCustomer && !whatsAppNumber(phone)) {
+      toast.error(
+        "Enter a valid 10-digit mobile number for this customer, or clear back to Local.",
+      );
+      return;
+    }
+    if (!customerName.trim()) {
+      toast.error("Enter a customer name, or clear back to Local.");
       return;
     }
     setTendered(String(total));
@@ -632,9 +745,10 @@ export function PosClient({
 
     const payload: PosCheckoutInput = {
       items: bag,
-      customerName: customerName.trim() || "Local",
-      customerPhone: phone.trim(),
-      customerAddress: "",
+      customerId,
+      customerName: customerName.trim() || DEFAULT_CUSTOMER.name,
+      customerPhone: phone.trim() || DEFAULT_CUSTOMER.phone,
+      customerAddress: customerAddress.trim() || DEFAULT_CUSTOMER.address,
       paymentMode,
       warrantyPeriod: warranty,
       discountAmount,
@@ -673,6 +787,7 @@ export function PosClient({
         items: bag,
         customerName: payload.customerName,
         phone: payload.customerPhone,
+        isDefaultCustomer,
         paymentMode,
         warranty,
         tendered: payload.amountTendered,
@@ -696,8 +811,7 @@ export function PosClient({
     setQuery("");
     setDiscountValue("");
     setDiscountMode("amount");
-    setCustomerName("Local");
-    setPhone("");
+    resetCustomerToLocal();
     setPaymentMode("Cash");
     setWarranty("365");
     setTendered("");
@@ -706,7 +820,10 @@ export function PosClient({
   }
 
   if (success) {
-    const waNumber = whatsAppNumber(success.phone);
+    // Never WhatsApp the default Local placeholder number.
+    const waNumber = success.isDefaultCustomer
+      ? null
+      : whatsAppNumber(success.phone);
     const successLines = allocateDiscount(
       success.items.map((i) => ({
         amount: i.price * i.quantity,
@@ -758,7 +875,8 @@ export function PosClient({
             )}
           </div>
 
-          <ul className="divide-y rounded-md border">
+          <ScrollArea className="max-h-64 rounded-md border">
+            <ul className="divide-y">
             {success.items.map((item, index) => (
               <li
                 key={`${item.productMasterId}-${index}`}
@@ -781,7 +899,10 @@ export function PosClient({
                 </span>
               </li>
             ))}
-          </ul>
+            </ul>
+          </ScrollArea>
+
+          <Separator />
 
           <div className="flex flex-col gap-2 sm:flex-row">
             {waHref && (
@@ -830,18 +951,20 @@ export function PosClient({
   return (
     <div className="space-y-4">
       {lowStock.length > 0 && (
-        <section className="space-y-2 rounded-lg border border-amber-500/50 bg-amber-50 p-3 dark:bg-amber-950/30">
+        <Alert className="space-y-2 border-amber-500/50 bg-amber-50 dark:bg-amber-950/30">
           <p className="flex items-center gap-2 text-sm font-medium text-amber-800 dark:text-amber-300">
             <AlertTriangle className="size-4" />
             Low stock ({lowStock.length})
           </p>
-          <div className="flex gap-2 overflow-x-auto pb-1">
+          <ScrollArea className="w-full">
+            <div className="flex w-max gap-2 pb-3">
             {lowStock.map((product) => (
-              <button
+              <Button
                 key={product.id}
                 type="button"
+                variant="outline"
                 onClick={() => openProduct(product)}
-                className="shrink-0 rounded-full border bg-background px-3 py-1.5 text-sm hover:bg-accent"
+                className="shrink-0 rounded-full px-4 py-2.5"
               >
                 {product.name}{" "}
                 <span
@@ -854,10 +977,12 @@ export function PosClient({
                 >
                   · {product.stockQty} left
                 </span>
-              </button>
+              </Button>
             ))}
-          </div>
-        </section>
+            </div>
+            <ScrollBar orientation="horizontal" />
+          </ScrollArea>
+        </Alert>
       )}
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
@@ -875,7 +1000,7 @@ export function PosClient({
             <div className="relative aspect-[4/3] overflow-hidden rounded-lg bg-black sm:aspect-video">
               <video
                 ref={videoRef}
-                className="absolute inset-0 h-full w-full object-cover"
+                className="absolute inset-0 size-full object-cover"
                 playsInline
                 muted
                 autoPlay
@@ -897,9 +1022,9 @@ export function PosClient({
             </div>
 
             {cameraError && (
-              <p className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-                {cameraError}
-              </p>
+              <Alert variant="destructive">
+                <AlertDescription>{cameraError}</AlertDescription>
+              </Alert>
             )}
 
             {cameraSupported !== false &&
@@ -934,40 +1059,44 @@ export function PosClient({
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Scan with USB scanner, or type barcode / name"
-                  className="h-11 pl-9 pr-9"
+                  className="h-11 py-2.5 pl-9 pr-12"
                   autoComplete="off"
                   autoCapitalize="off"
                   enterKeyHint="search"
                   aria-label="Barcode or product search"
                 />
                 {query && (
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="icon"
                     aria-label="Clear search"
                     onClick={() => setQuery("")}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted-foreground hover:bg-accent"
+                    className="absolute right-0 top-1/2 -translate-y-1/2 rounded-full text-muted-foreground"
                   >
                     <X className="size-4" />
-                  </button>
+                  </Button>
                 )}
               </div>
-              <Button type="submit" size="lg" className="h-11">
+              <Button type="submit" size="lg" className="h-11 px-5 py-2.5">
                 Find
               </Button>
             </form>
 
             {query.trim() &&
               (searchResults.length > 0 ? (
-                <ul className="max-h-72 divide-y overflow-y-auto rounded-md border">
+                <ScrollArea className="max-h-72 rounded-md border">
+                  <ul className="divide-y">
                   {searchResults.map((product) => (
                     <li key={product.id}>
-                      <button
+                      <Button
                         type="button"
+                        variant="ghost"
                         onClick={() => {
                           setQuery("");
                           openProduct(product);
                         }}
-                        className="flex w-full items-center justify-between gap-3 p-3 text-left hover:bg-accent"
+                        className="flex h-auto min-h-11 w-full items-center justify-between gap-3 rounded-none p-3 text-left"
                       >
                         <span className="min-w-0">
                           <span className="block truncate font-medium">
@@ -983,10 +1112,11 @@ export function PosClient({
                           </span>
                           <StockBadge product={product} />
                         </span>
-                      </button>
+                      </Button>
                     </li>
                   ))}
-                </ul>
+                  </ul>
+                </ScrollArea>
               ) : (
                 <p className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">
                   No product matches “{query.trim()}”.
@@ -1019,6 +1149,7 @@ export function PosClient({
               </p>
             ) : (
               <>
+                <ScrollArea className="max-h-[26rem] pr-3">
                 <ul className="divide-y">
                   {bag.map((item, index) => (
                     <li key={`${item.productMasterId}-${index}`} className="space-y-2 py-3">
@@ -1057,7 +1188,6 @@ export function PosClient({
                             type="button"
                             variant="outline"
                             size="icon"
-                            className="size-9"
                             aria-label={`Decrease quantity of ${item.name}`}
                             onClick={() => changeBagQty(index, -1)}
                             disabled={item.quantity <= 1}
@@ -1071,7 +1201,6 @@ export function PosClient({
                             type="button"
                             variant="outline"
                             size="icon"
-                            className="size-9"
                             aria-label={`Increase quantity of ${item.name}`}
                             onClick={() => changeBagQty(index, 1)}
                           >
@@ -1081,8 +1210,7 @@ export function PosClient({
                         <Button
                           type="button"
                           variant="ghost"
-                          size="sm"
-                          className="text-destructive hover:text-destructive"
+                          className="px-3 py-2.5 text-destructive hover:text-destructive"
                           onClick={() =>
                             setBag((prev) =>
                               prev.filter((_, idx) => idx !== index),
@@ -1096,8 +1224,10 @@ export function PosClient({
                     </li>
                   ))}
                 </ul>
+                </ScrollArea>
 
-                <div className="space-y-2 border-t pt-3 text-sm">
+                <Separator />
+                <div className="space-y-2 text-sm">
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Subtotal</span>
                     <span className="font-medium">{inr(subtotal)}</span>
@@ -1105,40 +1235,37 @@ export function PosClient({
                   <div className="flex items-center justify-between gap-3">
                     <span className="text-muted-foreground">Discount</span>
                     <div className="flex items-center gap-2">
-                      <div className="flex overflow-hidden rounded-md border">
-                        <button
-                          type="button"
+                      <ToggleGroup
+                        type="single"
+                        variant="outline"
+                        value={discountMode}
+                        onValueChange={(value) => {
+                          if (value === "amount" || value === "percent")
+                            setDiscountMode(value);
+                        }}
+                        aria-label="Discount type"
+                      >
+                        <ToggleGroupItem
+                          value="amount"
                           aria-label="Discount in rupees"
-                          onClick={() => setDiscountMode("amount")}
-                          className={cn(
-                            "px-2.5 py-1.5 text-sm font-medium",
-                            discountMode === "amount"
-                              ? "bg-primary text-primary-foreground"
-                              : "hover:bg-accent",
-                          )}
+                          className="min-w-11 px-3 py-2.5"
                         >
                           ₹
-                        </button>
-                        <button
-                          type="button"
+                        </ToggleGroupItem>
+                        <ToggleGroupItem
+                          value="percent"
                           aria-label="Discount in percent"
-                          onClick={() => setDiscountMode("percent")}
-                          className={cn(
-                            "px-2.5 py-1.5 text-sm font-medium",
-                            discountMode === "percent"
-                              ? "bg-primary text-primary-foreground"
-                              : "hover:bg-accent",
-                          )}
+                          className="min-w-11 px-3 py-2.5"
                         >
                           %
-                        </button>
-                      </div>
+                        </ToggleGroupItem>
+                      </ToggleGroup>
                       <Input
                         value={discountValue}
                         onChange={(e) => setDiscountValue(e.target.value)}
                         placeholder="0"
                         inputMode="decimal"
-                        className="h-9 w-20 text-right"
+                        className="h-11 w-20 py-2.5 text-right"
                         aria-label="Discount value"
                       />
                     </div>
@@ -1149,34 +1276,165 @@ export function PosClient({
                       <span>-{inr(discountAmount)}</span>
                     </div>
                   )}
-                  <div className="flex justify-between border-t pt-2 text-base font-bold">
+                  <Separator />
+                  <div className="flex justify-between pt-1 text-base font-bold">
                     <span>Total</span>
                     <span>{inr(total)}</span>
                   </div>
                 </div>
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="pos-customer">Customer name</Label>
-                    <Input
-                      id="pos-customer"
-                      value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder="Local"
-                      autoComplete="off"
-                    />
+                <Separator />
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Label htmlFor="pos-customer-search" className="flex items-center gap-2">
+                      <User className="size-4" />
+                      Customer
+                    </Label>
+                    {customerId ? (
+                      <Badge variant="success">
+                        <UserCheck className="size-3.5" />
+                        Existing customer
+                      </Badge>
+                    ) : isDefaultCustomer ? (
+                      <Badge variant="secondary">Default · Local</Badge>
+                    ) : (
+                      <Badge variant="outline">New customer</Badge>
+                    )}
                   </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="pos-phone">Phone (for WhatsApp)</Label>
+
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                     <Input
-                      id="pos-phone"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="10-digit mobile"
-                      inputMode="tel"
+                      id="pos-customer-search"
+                      value={customerSearch}
+                      onChange={(e) => setCustomerSearch(e.target.value)}
+                      placeholder="Search customer by name or phone"
+                      className="h-11 py-2.5 pl-9 pr-12"
                       autoComplete="off"
+                      enterKeyHint="search"
+                      aria-label="Search customer by name or phone"
                     />
+                    {customerSearch && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Clear customer search"
+                        onClick={() => setCustomerSearch("")}
+                        className="absolute right-0 top-1/2 -translate-y-1/2 rounded-full text-muted-foreground"
+                      >
+                        <X className="size-4" />
+                      </Button>
+                    )}
                   </div>
+
+                  {customerSearch.trim().length >= 2 && (
+                    <Command
+                      shouldFilter={false}
+                      className="rounded-md border"
+                    >
+                      <CommandList className="max-h-64">
+                        {customerSearching ? (
+                          <div className="space-y-2 p-3" aria-label="Searching customers">
+                            <Skeleton className="h-11 w-full" />
+                            <Skeleton className="h-11 w-full" />
+                          </div>
+                        ) : (
+                          <>
+                            <CommandEmpty>
+                              No customer found — enter name &amp; phone below
+                              to add a new one, or use Local.
+                            </CommandEmpty>
+                            <CommandGroup>
+                              {customerResults.map((customer) => (
+                                <CommandItem
+                                  key={customer.id}
+                                  value={`${customer.name} ${customer.phone}`}
+                                  onSelect={() => selectCustomer(customer)}
+                                  className="min-h-11 cursor-pointer p-3"
+                                >
+                                  <span className="min-w-0 flex-1">
+                                    <span className="block truncate font-medium">
+                                      {customer.name}
+                                    </span>
+                                    <span className="block truncate text-xs text-muted-foreground">
+                                      {customer.phone}
+                                      {customer.address
+                                        ? ` · ${customer.address}`
+                                        : ""}
+                                    </span>
+                                  </span>
+                                  {customer.id === customerId && (
+                                    <Badge variant="success">Selected</Badge>
+                                  )}
+                                </CommandItem>
+                              ))}
+                            </CommandGroup>
+                          </>
+                        )}
+                      </CommandList>
+                    </Command>
+                  )}
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="pos-customer">Customer name</Label>
+                      <Input
+                        id="pos-customer"
+                        value={customerName}
+                        onChange={(e) =>
+                          editCustomerField("name", e.target.value)
+                        }
+                        placeholder="Local"
+                        className="h-11 py-2.5"
+                        autoComplete="off"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="pos-phone">Phone (for WhatsApp)</Label>
+                      <Input
+                        id="pos-phone"
+                        value={phone}
+                        onChange={(e) =>
+                          editCustomerField("phone", e.target.value)
+                        }
+                        placeholder="10-digit mobile"
+                        className="h-11 py-2.5"
+                        inputMode="tel"
+                        autoComplete="off"
+                      />
+                    </div>
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <Label htmlFor="pos-customer-address">Address</Label>
+                      <Input
+                        id="pos-customer-address"
+                        value={customerAddress}
+                        onChange={(e) =>
+                          editCustomerField("address", e.target.value)
+                        }
+                        placeholder="Customer address"
+                        className="h-11 py-2.5"
+                        autoComplete="off"
+                      />
+                    </div>
+                  </div>
+
+                  {!isDefaultCustomer && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="w-full px-4 py-2.5"
+                      onClick={() => {
+                        resetCustomerToLocal();
+                        toast.success(
+                          `Customer reset to Local · ${DEFAULT_CUSTOMER.phone}`,
+                        );
+                      }}
+                    >
+                      <X className="mr-2 size-4" />
+                      Clear — use Local ({DEFAULT_CUSTOMER.phone})
+                    </Button>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">
@@ -1186,8 +1444,8 @@ export function PosClient({
                       <Button
                         key={mode}
                         type="button"
-                        size="sm"
                         variant={paymentMode === mode ? "default" : "outline"}
+                        className="min-h-11 px-2 py-2.5"
                         onClick={() => setPaymentMode(mode)}
                       >
                         {mode}
@@ -1199,7 +1457,7 @@ export function PosClient({
                 <div className="space-y-1.5">
                   <Label htmlFor="pos-warranty">Warranty (whole bill)</Label>
                   <Select value={warranty} onValueChange={setWarranty}>
-                    <SelectTrigger id="pos-warranty">
+                    <SelectTrigger id="pos-warranty" className="h-11 py-2.5">
                       <SelectValue placeholder="Warranty" />
                     </SelectTrigger>
                     <SelectContent>
@@ -1286,7 +1544,7 @@ export function PosClient({
                     value={sheetPrice}
                     onChange={(e) => setSheetPrice(e.target.value)}
                     inputMode="decimal"
-                    className="h-11 text-lg font-semibold"
+                    className="h-11 py-2.5 text-lg font-semibold"
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -1328,7 +1586,7 @@ export function PosClient({
                   Warranty (whole bill)
                 </Label>
                 <Select value={warranty} onValueChange={setWarranty}>
-                  <SelectTrigger id="pos-sheet-warranty">
+                  <SelectTrigger id="pos-sheet-warranty" className="h-11 py-2.5">
                     <SelectValue placeholder="Warranty" />
                   </SelectTrigger>
                   <SelectContent>
@@ -1420,7 +1678,7 @@ export function PosClient({
                     setQuick((q) => ({ ...q, category: value }))
                   }
                 >
-                  <SelectTrigger id="pos-quick-category">
+                  <SelectTrigger id="pos-quick-category" className="h-11 py-2.5">
                     <SelectValue placeholder="Select product type / category" />
                   </SelectTrigger>
                   <SelectContent>
@@ -1444,7 +1702,7 @@ export function PosClient({
                     setQuick((q) => ({ ...q, dealer: value }))
                   }
                 >
-                  <SelectTrigger id="pos-quick-dealer">
+                  <SelectTrigger id="pos-quick-dealer" className="h-11 py-2.5">
                     <SelectValue placeholder="Select dealer" />
                   </SelectTrigger>
                   <SelectContent>
@@ -1496,9 +1754,9 @@ export function PosClient({
             </div>
 
             {quickError && (
-              <p className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-                {quickError}
-              </p>
+              <Alert variant="destructive">
+                <AlertDescription>{quickError}</AlertDescription>
+              </Alert>
             )}
 
             <SheetFooter>
@@ -1529,7 +1787,9 @@ export function PosClient({
           <DialogHeader>
             <DialogTitle>Take payment</DialogTitle>
             <DialogDescription>
-              {customerName.trim() || "Local"} · {paymentMode} · Warranty{" "}
+              {customerName.trim() || DEFAULT_CUSTOMER.name}
+              {!isDefaultCustomer && phone.trim() ? ` · ${phone.trim()}` : ""} ·{" "}
+              {paymentMode} · Warranty{" "}
               {warrantyLabel(warranty)}
             </DialogDescription>
           </DialogHeader>
@@ -1554,7 +1814,7 @@ export function PosClient({
                   <Button
                     type="button"
                     variant="outline"
-                    size="sm"
+                    className="px-4 py-2.5"
                     onClick={() => setTendered(String(total))}
                   >
                     Exact {inr(total)}
@@ -1564,7 +1824,7 @@ export function PosClient({
                       key={chip}
                       type="button"
                       variant="outline"
-                      size="sm"
+                      className="px-4 py-2.5"
                       onClick={() => setTendered(String(chip))}
                     >
                       {inr(chip)}
@@ -1589,9 +1849,9 @@ export function PosClient({
             )}
 
             {checkoutError && (
-              <p className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-                {checkoutError}
-              </p>
+              <Alert variant="destructive">
+                <AlertDescription>{checkoutError}</AlertDescription>
+              </Alert>
             )}
           </div>
 

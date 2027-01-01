@@ -21,10 +21,10 @@ const buttonVariants = cva(
           "border border-input bg-transparent text-neutral-600 cursor-not-allowed",
       },
       size: {
-        default: "h-10 py-2 px-4",
-        sm: "h-9 px-3",
-        lg: "h-11 px-8",
-        icon: "size-10",
+        default: "h-11 px-4 py-2.5",
+        sm: "h-10 px-3 py-2",
+        lg: "h-12 px-8 py-3",
+        icon: "size-11 p-2.5",
       },
       rounded: {
         default: "rounded-md",

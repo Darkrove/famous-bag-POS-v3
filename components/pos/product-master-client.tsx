@@ -4,7 +4,10 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Minus, Pencil, Plus, Printer, Search } from "lucide-react";
 
+import { toast } from "sonner";
+
 import { adjustPosStock, upsertPosProduct } from "@/actions/pos";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,6 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import {
   Table,
@@ -280,8 +284,12 @@ export function ProductMasterClient({
       const result = await upsertPosProduct(input);
       if (result.status === "error") {
         setError(result.message);
+        toast.error(result.message);
         return;
       }
+      toast.success(
+        form.id ? `Saved ${result.data.name}.` : `Added ${result.data.name}.`,
+      );
       setNotice(
         form.id ? `Saved ${result.data.name}.` : `Added ${result.data.name}.`,
       );
@@ -312,8 +320,12 @@ export function ProductMasterClient({
       if (result.status === "error") {
         setRows(products);
         setError(result.message);
+        toast.error(result.message);
         return;
       }
+      toast.success(
+        `${product.name} stock ${delta > 0 ? "increased" : "decreased"} to ${result.data.stockQty}.`,
+      );
       router.refresh();
     } catch {
       setRows(products);
@@ -379,14 +391,14 @@ export function ProductMasterClient({
       `}</style>
 
       {error ? (
-        <p className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          {error}
-        </p>
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       ) : null}
       {notice ? (
-        <p className="rounded-md border border-green-600/40 bg-green-50 p-3 text-sm text-green-700 dark:bg-green-950 dark:text-green-300">
-          {notice}
-        </p>
+        <Alert className="border-green-600/40 bg-green-50 text-green-700 dark:bg-green-950 dark:text-green-300">
+          <AlertDescription>{notice}</AlertDescription>
+        </Alert>
       ) : null}
 
       <div className="flex flex-wrap items-center gap-3">
@@ -396,7 +408,7 @@ export function ProductMasterClient({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search barcode, name, category, dealer, code…"
-            className="pl-9"
+            className="h-11 py-2.5 pl-9"
             aria-label="Search products"
           />
         </div>
@@ -408,7 +420,7 @@ export function ProductMasterClient({
           />
           Low stock only
         </label>
-        <Button type="button" onClick={() => openForm({ ...EMPTY_FORM })}>
+        <Button type="button" className="px-4 py-2.5" onClick={() => openForm({ ...EMPTY_FORM })}>
           <Plus className="mr-2 size-4" />
           Add product
         </Button>
@@ -436,7 +448,7 @@ export function ProductMasterClient({
                       type="button"
                       variant="outline"
                       onClick={handleGenerateBarcode}
-                      className="shrink-0"
+                      className="shrink-0 px-4 py-2.5"
                     >
                       Generate barcode
                     </Button>
@@ -470,7 +482,7 @@ export function ProductMasterClient({
                     value={form.category || undefined}
                     onValueChange={(category) => patchForm({ category })}
                   >
-                    <SelectTrigger id="pm-category">
+                    <SelectTrigger id="pm-category" className="h-11 py-2.5">
                       <SelectValue placeholder="Select product type / category" />
                     </SelectTrigger>
                     <SelectContent>
@@ -499,7 +511,7 @@ export function ProductMasterClient({
                       })
                     }
                   >
-                    <SelectTrigger id="pm-dealer">
+                    <SelectTrigger id="pm-dealer" className="h-11 py-2.5">
                       <SelectValue placeholder="Select dealer" />
                     </SelectTrigger>
                     <SelectContent>
@@ -579,12 +591,13 @@ export function ProductMasterClient({
                 </label>
 
                 <div className="flex gap-2 sm:col-span-2">
-                  <Button type="submit" disabled={saving}>
+                  <Button type="submit" className="px-4 py-2.5" disabled={saving}>
                     {saving ? "Saving…" : form.id ? "Save changes" : "Add product"}
                   </Button>
                   <Button
                     type="button"
                     variant="outline"
+                    className="px-4 py-2.5"
                     disabled={saving}
                     onClick={() => setForm(null)}
                   >
@@ -632,12 +645,11 @@ export function ProductMasterClient({
                       type="button"
                       variant="outline"
                       size="icon"
-                      className="size-7"
                       disabled={busyId !== null || outOfStock}
                       onClick={() => void handleAdjust(p, -1)}
                       aria-label={`Decrease stock of ${p.name}`}
                     >
-                      <Minus className="size-3.5" />
+                      <Minus className="size-4" />
                     </Button>
                     <span className="min-w-8 text-center tabular-nums">
                       {p.stockQty}
@@ -646,12 +658,11 @@ export function ProductMasterClient({
                       type="button"
                       variant="outline"
                       size="icon"
-                      className="size-7"
                       disabled={busyId !== null}
                       onClick={() => void handleAdjust(p, 1)}
                       aria-label={`Increase stock of ${p.name}`}
                     >
-                      <Plus className="size-3.5" />
+                      <Plus className="size-4" />
                     </Button>
                     {outOfStock ? (
                       <Badge variant="destructive">Out of stock</Badge>
@@ -673,7 +684,7 @@ export function ProductMasterClient({
                     max={MAX_LABELS_PER_PRODUCT}
                     value={qtyFor(p)}
                     onChange={(e) => setQty(p, e.target.value)}
-                    className="h-8 w-20"
+                    className="h-11 w-20 py-2.5"
                     aria-label={`Label quantity for ${p.name}`}
                   />
                 </TableCell>
@@ -682,7 +693,6 @@ export function ProductMasterClient({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="size-8"
                     onClick={() => openForm(toForm(p))}
                     aria-label={`Edit ${p.name}`}
                   >
@@ -704,6 +714,8 @@ export function ProductMasterClient({
         </TableBody>
       </Table>
 
+      <Separator />
+
       <Card>
         <CardHeader>
           <CardTitle>Print barcode labels (50 × 30 mm)</CardTitle>
@@ -717,7 +729,7 @@ export function ProductMasterClient({
             <Button
               type="button"
               variant="outline"
-              size="sm"
+              className="px-4 py-2.5"
               onClick={() =>
                 setLabelQty(
                   Object.fromEntries(
@@ -736,7 +748,7 @@ export function ProductMasterClient({
             <Button
               type="button"
               variant="outline"
-              size="sm"
+              className="px-4 py-2.5"
               onClick={() =>
                 setLabelQty(Object.fromEntries(rows.map((p) => [p.id, 0])))
               }
@@ -745,7 +757,7 @@ export function ProductMasterClient({
             </Button>
             <Button
               type="button"
-              size="sm"
+              className="px-4 py-2.5"
               disabled={labelProducts.length === 0}
               onClick={() => window.print()}
             >

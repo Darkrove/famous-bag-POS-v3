@@ -198,18 +198,39 @@ export async function createPosInvoice(
         }
       }
 
-      let customer = await tx.customer.findFirst({
-        where: { phone: input.customerPhone, name: input.customerName },
-      });
-      if (!customer) {
-        customer = await tx.customer.create({
-          data: {
-            name: input.customerName,
-            phone: input.customerPhone,
-            address: input.customerAddress,
-          },
+      // Customer snapshot: a selected existing customer is re-read from the
+      // DB so the invoice always carries that row's exact name/phone/address
+      // (never stale or tampered client values). Otherwise quick-add / the
+      // default Local customer is matched by name+phone, created if absent.
+      let customer;
+      if (input.customerId) {
+        customer = await tx.customer.findUnique({
+          where: { id: input.customerId },
         });
+        if (!customer) {
+          throw new Error(
+            "Selected customer no longer exists. Search and select the customer again, or use Local.",
+          );
+        }
+      } else {
+        const name = input.customerName.trim() || "Local";
+        const phone = input.customerPhone.trim() || "1234567890";
+        const address = input.customerAddress.trim() || "Dombivli";
+        customer = await tx.customer.findFirst({
+          where: { phone, name },
+        });
+        if (!customer) {
+          customer = await tx.customer.create({
+            data: { name, phone, address },
+          });
+        }
       }
+      const customerSnapshot = {
+        customerId: customer.id,
+        customerName: customer.name,
+        customerPhone: customer.phone,
+        customerAddress: customer.address,
+      };
 
       const totalProfit =
         input.items.reduce(
@@ -220,10 +241,7 @@ export async function createPosInvoice(
 
       return tx.invoice.create({
         data: {
-          customerId: customer.id,
-          customerName: input.customerName,
-          customerPhone: input.customerPhone,
-          customerAddress: input.customerAddress,
+          ...customerSnapshot,
           cashierName: user.name ?? user.email ?? "POS",
           totalAmount: total,
           totalProfit,
