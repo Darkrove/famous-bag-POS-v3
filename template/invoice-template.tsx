@@ -11,6 +11,7 @@ import {
 import { addDays, format, parseISO } from "date-fns";
 import { Props } from "@/components/invoice/invoice-layout";
 import { InvoiceItem } from "@prisma/client";
+import { allocateDiscount } from "@/lib/invoice-discount";
 
 interface Item {
   code: string;
@@ -37,7 +38,15 @@ interface InvoiceProps {
 }
 
 const InvoiceTemplate = ({ invoice, invoiceItem, totalSales, me }: InvoiceProps) => {
-  console.log(invoice);
+  const itemsSubtotal = invoiceItem.reduce((s, i) => s + i.amount, 0);
+  const discountAmount = Math.max(
+    0,
+    invoice.discountAmount ?? itemsSubtotal - totalSales,
+  );
+  const effectiveLines = allocateDiscount(
+    invoiceItem.map((i) => ({ amount: i.amount, quantity: i.quantity, price: i.price })),
+    discountAmount,
+  );
   const styles = StyleSheet.create({
     page: {
       fontSize: 11,
@@ -324,14 +333,28 @@ const InvoiceTemplate = ({ invoice, invoiceItem, totalSales, me }: InvoiceProps)
             <Text style={{ fontSize: 10 }}>{item.code}</Text>
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 10 }}>Rs. {item.price}</Text>
+            {effectiveLines[index]?.hasDiscount ? (
+              <Text style={{ fontSize: 10 }}>
+                <Text style={{ textDecoration: "line-through", color: "#9ca3af" }}>
+                  Rs. {item.price}
+                </Text>{" "}
+                Rs. {Math.round(effectiveLines[index].effectiveRate)}
+              </Text>
+            ) : (
+              <Text style={{ fontSize: 10 }}>Rs. {item.price}</Text>
+            )}
           </View>
           <View style={{ flex: 1 }}>
             <Text style={{ fontSize: 10 }}>{item.quantity}</Text>
           </View>
           <View style={{ flex: 1 }}>
             <Text style={{ fontSize: 10, textAlign: "right" }}>
-              Rs. {item.amount}
+              {effectiveLines[index]?.hasDiscount ? (
+                <Text style={{ textDecoration: "line-through", color: "#9ca3af" }}>
+                  Rs. {item.amount}{" "}
+                </Text>
+              ) : null}
+              Rs. {effectiveLines[index]?.effectiveAmount ?? item.amount}
             </Text>
           </View>
         </View>
@@ -351,8 +374,20 @@ const InvoiceTemplate = ({ invoice, invoiceItem, totalSales, me }: InvoiceProps)
             }}
           >
             <Text style={{ fontSize: 10, color: "#6b7280" }}>Subtotal:</Text>
-            <Text style={{ fontSize: 10 }}>Rs. {totalSales}.00</Text>
+            <Text style={{ fontSize: 10 }}>Rs. {itemsSubtotal}.00</Text>
           </View>
+          {discountAmount > 0 ? (
+            <View
+              style={{
+                flexDirection: "row",
+                justifyContent: "space-between",
+                marginBottom: 4,
+              }}
+            >
+              <Text style={{ fontSize: 10, color: "#6b7280" }}>Discount:</Text>
+              <Text style={{ fontSize: 10 }}>-Rs. {discountAmount}.00</Text>
+            </View>
+          ) : null}
           <View
             style={{
               flexDirection: "row",

@@ -55,6 +55,7 @@ import type {
   PosProduct,
 } from "@/lib/pos-types";
 import { cn } from "@/lib/utils";
+import { allocateDiscount } from "@/lib/invoice-discount";
 
 const WARRANTY_OPTIONS = [
   { value: "0", label: "No warranty" },
@@ -78,6 +79,9 @@ interface BarcodeDetectorInstance {
 }
 interface BarcodeDetectorConstructor {
   new (options?: { formats?: string[] }): BarcodeDetectorInstance;
+}
+interface ScannerControls {
+  stop: () => void;
 }
 
 function inr(amount: number): string {
@@ -204,6 +208,7 @@ export function PosClient({
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
   const detectorRef = useRef<BarcodeDetectorInstance | null>(null);
+  const zxingControlsRef = useRef<ScannerControls | null>(null);
   const scanningRef = useRef(false);
   const lastScanRef = useRef<{ code: string; at: number }>({ code: "", at: 0 });
   const manualInputRef = useRef<HTMLInputElement | null>(null);
@@ -212,6 +217,12 @@ export function PosClient({
 
   const stopCamera = useCallback(() => {
     scanningRef.current = false;
+    try {
+      zxingControlsRef.current?.stop();
+    } catch {
+      // Already stopped.
+    }
+    zxingControlsRef.current = null;
     if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
     rafRef.current = null;
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -221,10 +232,9 @@ export function PosClient({
   }, []);
 
   useEffect(() => {
-    setCameraSupported(
-      "BarcodeDetector" in window &&
-        Boolean(navigator.mediaDevices?.getUserMedia),
-    );
+    // Native BarcodeDetector where available (Chrome Android), ZXing
+    // fallback elsewhere (iOS Safari). Only getUserMedia is required.
+    setCameraSupported(Boolean(navigator.mediaDevices?.getUserMedia));
     return () => stopCamera();
   }, [stopCamera]);
 
@@ -250,6 +260,14 @@ export function PosClient({
     return Math.min(Math.round(value), subtotal);
   }, [discountValue, discountMode, subtotal]);
   const total = subtotal - discountAmount;
+  const bagLines = allocateDiscount(
+    bag.map((i) => ({
+      amount: i.price * i.quantity,
+      quantity: i.quantity,
+      price: i.price,
+    })),
+    discountAmount,
+  );
 
   const searchResults = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -352,68 +370,117 @@ export function PosClient({
   async function startCamera() {
     if (cameraSupported === false) {
       setCameraError(
-        "Camera scanning is not supported in this browser. Use manual entry or a USB scanner below.",
+        "Camera is not available in this browser. Use manual entry or a USB scanner below.",
       );
       return;
     }
     setCameraError("");
+    scanningRef.current = true;
+    setScanning(true);
+    // Let the <video> mount/update before attaching a stream.
+    await new Promise((resolve) => window.setTimeout(resolve, 50));
+    const video = videoRef.current;
+    if (!video) {
+      stopCamera();
+      setCameraError("Camera view is not ready. Tap Start camera scan again.");
+      return;
+    }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: "environment" } },
-        audio: false,
-      });
-      streamRef.current = stream;
-      scanningRef.current = true;
-      setScanning(true);
-
-      const video = videoRef.current;
-      if (video) {
+      if ("BarcodeDetector" in window) {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" } },
+          audio: false,
+        });
+        if (!scanningRef.current) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        streamRef.current = stream;
         video.srcObject = stream;
         await video.play().catch(() => undefined);
-      }
 
-      const Detector = (
-        window as unknown as { BarcodeDetector: BarcodeDetectorConstructor }
-      ).BarcodeDetector;
-      try {
-        detectorRef.current = new Detector({
-          formats: [
-            "ean_13",
-            "ean_8",
-            "upc_a",
-            "upc_e",
-            "code_128",
-            "code_39",
-            "qr_code",
-          ],
-        });
-      } catch {
-        detectorRef.current = new Detector();
-      }
-
-      const tick = async () => {
-        if (!scanningRef.current) return;
-        const v = videoRef.current;
-        if (v && detectorRef.current && v.readyState >= 2) {
-          try {
-            const codes = await detectorRef.current.detect(v);
-            const rawValue = codes?.[0]?.rawValue;
-            if (rawValue) {
-              handleBarcode(String(rawValue));
-              return;
-            }
-          } catch {
-            // Individual frame failures are normal; keep scanning.
-          }
+        const Detector = (
+          window as unknown as { BarcodeDetector: BarcodeDetectorConstructor }
+        ).BarcodeDetector;
+        try {
+          detectorRef.current = new Detector({
+            formats: [
+              "ean_13",
+              "ean_8",
+              "upc_a",
+              "upc_e",
+              "code_128",
+              "code_39",
+              "qr_code",
+            ],
+          });
+        } catch {
+          detectorRef.current = new Detector();
         }
-        if (scanningRef.current)
-          rafRef.current = requestAnimationFrame(() => void tick());
-      };
-      rafRef.current = requestAnimationFrame(() => void tick());
-    } catch {
+
+        const tick = async () => {
+          if (!scanningRef.current) return;
+          const v = videoRef.current;
+          if (v && detectorRef.current && v.readyState >= 2) {
+            try {
+              const codes = await detectorRef.current.detect(v);
+              const rawValue = codes?.[0]?.rawValue;
+              if (rawValue) {
+                handleBarcode(String(rawValue));
+                return;
+              }
+            } catch {
+              // Individual frame failures are normal; keep scanning.
+            }
+          }
+          if (scanningRef.current)
+            rafRef.current = requestAnimationFrame(() => void tick());
+        };
+        rafRef.current = requestAnimationFrame(() => void tick());
+        return;
+      }
+
+      // iOS Safari / browsers without BarcodeDetector: ZXing fallback,
+      // lazy-loaded so it never weighs down the initial POS bundle.
+      const { BrowserMultiFormatReader, BarcodeFormat } = await import(
+        "@zxing/browser"
+      );
+      const reader = new BrowserMultiFormatReader(undefined, {
+        delayBetweenScanAttempts: 150,
+      });
+      reader.possibleFormats = [
+        BarcodeFormat.EAN_13,
+        BarcodeFormat.EAN_8,
+        BarcodeFormat.UPC_A,
+        BarcodeFormat.UPC_E,
+        BarcodeFormat.CODE_128,
+        BarcodeFormat.CODE_39,
+        BarcodeFormat.QR_CODE,
+      ];
+      const controls = await reader.decodeFromConstraints(
+        { video: { facingMode: { ideal: "environment" } }, audio: false },
+        video,
+        (result) => {
+          // Errors here are per-frame "not found" noise; only act on hits.
+          const text = result?.getText()?.trim();
+          if (text && scanningRef.current) handleBarcode(text);
+        },
+      );
+      if (!scanningRef.current) {
+        controls.stop();
+        return;
+      }
+      zxingControlsRef.current = controls;
+    } catch (error) {
       stopCamera();
+      const name =
+        error instanceof DOMException ? error.name : "";
       setCameraError(
-        "Could not open the camera. Allow camera permission (HTTPS required), or use manual entry / a USB scanner below.",
+        name === "NotAllowedError" || name === "SecurityError"
+          ? "Camera permission was denied. Allow camera access for this site in browser settings (HTTPS required), then tap Start camera scan again. Manual entry / USB scanner below still work."
+          : name === "NotFoundError" || name === "OverconstrainedError"
+            ? "No rear camera was found on this device. Use manual entry or a USB scanner below."
+            : "Could not open the camera. Check permission (HTTPS required), then tap Start camera scan again. Manual entry / USB scanner below still work.",
       );
     }
   }
@@ -653,12 +720,23 @@ export function PosClient({
 
   if (success) {
     const waNumber = whatsAppNumber(success.phone);
+    const successLines = allocateDiscount(
+      success.items.map((i) => ({
+        amount: i.price * i.quantity,
+        quantity: i.quantity,
+        price: i.price,
+      })),
+      success.discountAmount,
+    );
     const receiptLines = [
       "Famous Bag House",
       `Invoice #${success.invoiceId}`,
-      ...success.items.map(
-        (i) => `${i.name} x ${i.quantity} — ${inr(i.price * i.quantity)}`,
-      ),
+      ...success.items.map((i, idx) => {
+        const line = successLines[idx];
+        return line?.hasDiscount
+          ? `${i.name} x ${i.quantity} — ${inr(line.effectiveAmount)} (was ${inr(line.originalAmount)})`
+          : `${i.name} x ${i.quantity} — ${inr(i.price * i.quantity)}`;
+      }),
       ...(success.discountAmount > 0
         ? [`Discount: -${inr(success.discountAmount)}`]
         : []),
@@ -709,10 +787,28 @@ export function PosClient({
                   <span className="text-muted-foreground">
                     {" "}
                     × {item.quantity}
+                    {successLines[index]?.hasDiscount && (
+                      <>
+                        {" "}
+                        ·{" "}
+                        <span className="line-through">
+                          {inr(item.price)}
+                        </span>{" "}
+                        {inr(successLines[index].effectiveRate)} each
+                      </>
+                    )}
                   </span>
                 </span>
                 <span className="font-medium">
-                  {inr(item.price * item.quantity)}
+                  {successLines[index]?.hasDiscount && (
+                    <span className="mr-1 font-normal text-muted-foreground line-through">
+                      {inr(item.price * item.quantity)}
+                    </span>
+                  )}
+                  {inr(
+                    successLines[index]?.effectiveAmount ??
+                      item.price * item.quantity,
+                  )}
                 </span>
               </li>
             ))}
@@ -830,7 +926,7 @@ export function PosClient({
                   <Camera className="size-10" />
                   <p className="text-sm">
                     {cameraSupported === false
-                      ? "Camera scanning isn't supported in this browser (e.g. iOS Safari). Manual entry and USB scanner below still work."
+                      ? "Camera isn't available in this browser. Manual entry and USB scanner below still work."
                       : "Point the camera at a product barcode."}
                   </p>
                 </div>
@@ -967,11 +1063,29 @@ export function PosClient({
                         <div className="min-w-0">
                           <p className="truncate font-medium">{item.name}</p>
                           <p className="truncate text-xs text-muted-foreground">
-                            {item.barcode} · {inr(item.price)} each
+                            {item.barcode} ·{" "}
+                            {bagLines[index]?.hasDiscount ? (
+                              <>
+                                <span className="line-through">
+                                  {inr(item.price)}
+                                </span>{" "}
+                                {inr(bagLines[index].effectiveRate)} each
+                              </>
+                            ) : (
+                              <>{inr(item.price)} each</>
+                            )}
                           </p>
                         </div>
                         <p className="shrink-0 font-semibold">
-                          {inr(item.price * item.quantity)}
+                          {bagLines[index]?.hasDiscount && (
+                            <span className="mr-1 font-normal text-muted-foreground line-through">
+                              {inr(item.price * item.quantity)}
+                            </span>
+                          )}
+                          {inr(
+                            bagLines[index]?.effectiveAmount ??
+                              item.price * item.quantity,
+                          )}
                         </p>
                       </div>
                       <div className="flex items-center justify-between">
