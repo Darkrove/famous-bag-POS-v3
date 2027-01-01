@@ -1,0 +1,190 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+  --background: 260 23.0769% 97.4510%;
+  --foreground: 243.1579 13.6691% 27.2549%;
+  --card: 0 0% 100%;
+  --card-foreground: 243.1579 13.6691% 27.2549%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 243.1579 13.6691% 27.2549%;
+  --primary: 260.4000 22.9358% 57.2549%;
+  --primary-foreground: 260 23.0769% 97.4510%;
+  --secondary: 258.9474 33.3333% 88.8235%;
+  --secondary-foreground: 243.1579 13.6691% 27.2549%;
+  --muted: 258.0000 15.1515% 87.0588%;
+  --muted-foreground: 247.5000 10.3448% 45.4902%;
+  --accent: 342.4615 56.5217% 77.4510%;
+  --accent-foreground: 343.4483 23.9669% 23.7255%;
+  --destructive: 0 62.1891% 60.5882%;
+  --destructive-foreground: 260 23.0769% 97.4510%;
+  --border: 258.7500 17.3913% 81.9608%;
+  --input: 260.0000 23.0769% 92.3529%;
+  --ring: 260.4000 22.9358% 57.2549%;
+  --chart-1: 260.4000 22.9358% 57.2549%;
+  --chart-2: 342.4615 56.5217% 77.4510%;
+  --chart-3: 158.7692 31.4010% 59.4118%;
+  --chart-4: 35.7576 76.7442% 74.7059%;
+  --chart-5: 215.8209 54.4715% 75.8824%;
+  --sidebar: 260.0000 23.0769% 94.9020%;
+  --sidebar-foreground: 243.1579 13.6691% 27.2549%;
+  --sidebar-primary: 260.4000 22.9358% 57.2549%;
+  --sidebar-primary-foreground: 260 23.0769% 97.4510%;
+  --sidebar-accent: 342.4615 56.5217% 77.4510%;
+  --sidebar-accent-foreground: 343.4483 23.9669% 23.7255%;
+  --sidebar-border: 261.4286 18.4211% 85.0980%;
+  --sidebar-ring: 260.4000 22.9358% 57.2549%;
+  --font-sans: Geist, sans-serif;
+  --font-serif: "Lora", Georgia, serif;
+  --font-mono: "Fira Code", "Courier New", monospace;
+  --radius: 0.5rem;
+  --shadow-2xs: 1px 2px 5px 1px hsl(0 0% 0% / 0.03);
+  --shadow-xs: 1px 2px 5px 1px hsl(0 0% 0% / 0.03);
+  --shadow-sm: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 1px 2px 0px hsl(0 0% 0% / 0.06);
+  --shadow: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 1px 2px 0px hsl(0 0% 0% / 0.06);
+  --shadow-md: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 2px 4px 0px hsl(0 0% 0% / 0.06);
+  --shadow-lg: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 4px 6px 0px hsl(0 0% 0% / 0.06);
+  --shadow-xl: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 8px 10px 0px hsl(0 0% 0% / 0.06);
+  --shadow-2xl: 1px 2px 5px 1px hsl(0 0% 0% / 0.15);
+  --tracking-normal: 0em;
+  --spacing: 0.25rem;
+}
+
+.dark {
+  --background: 250.9091 18.6441% 11.5686%;
+  --foreground: 250.0000 36.0000% 90.1961%;
+  --card: 251.2500 20% 15.6863%;
+  --card-foreground: 250.0000 36.0000% 90.1961%;
+  --popover: 251.2500 20% 15.6863%;
+  --popover-foreground: 250.0000 36.0000% 90.1961%;
+  --primary: 263.0769 32.5000% 68.6275%;
+  --primary-foreground: 250.9091 18.6441% 11.5686%;
+  --secondary: 254.4828 14.8718% 38.2353%;
+  --secondary-foreground: 250.0000 36.0000% 90.1961%;
+  --muted: 254.1176 20.9877% 15.8824%;
+  --muted-foreground: 258.9474 10.3825% 64.1176%;
+  --accent: 271.7647 15.5963% 21.3725%;
+  --accent-foreground: 345.5172 69.0476% 83.5294%;
+  --destructive: 0 68.6747% 67.4510%;
+  --destructive-foreground: 250.9091 18.6441% 11.5686%;
+  --border: 252 18.5185% 21.1765%;
+  --input: 249.4737 19.5876% 19.0196%;
+  --ring: 263.0769 32.5000% 68.6275%;
+  --chart-1: 263.0769 32.5000% 68.6275%;
+  --chart-2: 345.5172 69.0476% 83.5294%;
+  --chart-3: 158.7692 31.4010% 59.4118%;
+  --chart-4: 35.7576 76.7442% 74.7059%;
+  --chart-5: 215.8209 54.4715% 75.8824%;
+  --sidebar: 252 20.0000% 9.8039%;
+  --sidebar-foreground: 250.0000 36.0000% 90.1961%;
+  --sidebar-primary: 263.0769 32.5000% 68.6275%;
+  --sidebar-primary-foreground: 250.9091 18.6441% 11.5686%;
+  --sidebar-accent: 271.7647 15.5963% 21.3725%;
+  --sidebar-accent-foreground: 345.5172 69.0476% 83.5294%;
+  --sidebar-border: 249.4737 19.5876% 19.0196%;
+  --sidebar-ring: 263.0769 32.5000% 68.6275%;
+  --font-sans: Geist, sans-serif;
+  --font-serif: "Lora", Georgia, serif;
+  --font-mono: "Fira Code", "Courier New", monospace;
+  --radius: 0.5rem;
+  --shadow-2xs: 1px 2px 5px 1px hsl(0 0% 0% / 0.03);
+  --shadow-xs: 1px 2px 5px 1px hsl(0 0% 0% / 0.03);
+  --shadow-sm: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 1px 2px 0px hsl(0 0% 0% / 0.06);
+  --shadow: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 1px 2px 0px hsl(0 0% 0% / 0.06);
+  --shadow-md: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 2px 4px 0px hsl(0 0% 0% / 0.06);
+  --shadow-lg: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 4px 6px 0px hsl(0 0% 0% / 0.06);
+  --shadow-xl: 1px 2px 5px 1px hsl(0 0% 0% / 0.06), 1px 8px 10px 0px hsl(0 0% 0% / 0.06);
+  --shadow-2xl: 1px 2px 5px 1px hsl(0 0% 0% / 0.15);
+}
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings:
+      "rlig" 1,
+      "calt" 1;
+  }
+}
+
+@layer utilities {
+  .step {
+    counter-increment: step;
+  }
+
+  .step:before {
+    @apply absolute inline-flex h-9 w-9 items-center justify-center rounded-full border-4 border-background bg-muted text-center -indent-px font-mono text-base font-medium;
+    @apply ml-[-50px] mt-[-4px];
+    content: counter(step);
+  }
+}
+
+.text-gradient_indigo-purple {
+  background: linear-gradient(90deg, #6366f1 0%, rgb(168 85 247 / 0.8) 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+::-webkit-inner-spin-button {
+  appearance: none;
+}
+
+@media not print {
+  /* style applied if the page is not printed */
+  .invoice {
+    @apply shadow-md;
+    @apply rounded-xl;
+  }
+}
+
+@media print {
+  html,
+  body {
+    height: 100vh; /* Use 100% here to support printing more than a single page*/
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: hidden;
+  }
+}
+
+/* View Transition Wave Effect */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  /* Ensure the outgoing view (old theme) is beneath */
+  z-index: 0;
+}
+
+::view-transition-new(root) {
+  /* Ensure the incoming view (new theme) is always on top */
+  z-index: 1;
+}
+
+@keyframes reveal {
+  from {
+    /* Use CSS variables for the origin, defaulting to center if not set */
+    clip-path: circle(0% at var(--x, 50%) var(--y, 50%));
+    opacity: 0.7;
+  }
+  to {
+    /* Use CSS variables for the origin, defaulting to center if not set */
+    clip-path: circle(150% at var(--x, 50%) var(--y, 50%));
+    opacity: 1;
+  }
+}
+
+::view-transition-new(root) {
+  /* Apply the reveal animation */
+  animation: reveal 0.4s ease-in-out forwards;
+}

@@ -1,0 +1,48 @@
+import "@/styles/globals.css";
+
+import { fontHeading, fontSans, fontSatoshi } from "@/assets/fonts";
+import { SessionProvider } from "next-auth/react";
+import { ThemeProvider } from "next-themes";
+
+import { cn, constructMetadata } from "@/lib/utils";
+import { Toaster } from "@/components/ui/sonner";
+import { Analytics } from "@/components/analytics";
+import ModalProvider from "@/components/modals/providers";
+import { TailwindIndicator } from "@/components/tailwind-indicator";
+import { siteConfig } from "@/config/site";
+
+interface RootLayoutProps {
+  children: React.ReactNode;
+}
+
+export const metadata = constructMetadata({
+  title: siteConfig.name,
+  description: siteConfig.description,
+});
+
+export default function RootLayout({ children }: RootLayoutProps) {
+  return (
+    <html lang="en" suppressHydrationWarning>
+      <head />
+      <body
+        className={cn(
+          "theme-scaled min-h-screen bg-background font-mono antialiased",
+        )}
+      >
+        <SessionProvider>
+          <ThemeProvider
+            attribute="class"
+            defaultTheme="system"
+            enableSystem
+            disableTransitionOnChange
+          >
+            <ModalProvider>{children}</ModalProvider>
+            <Analytics />
+            <Toaster richColors closeButton />
+            <TailwindIndicator />
+          </ThemeProvider>
+        </SessionProvider>
+      </body>
+    </html>
+  );
+}

@@ -1,0 +1,742 @@
+"use client";
+
+import * as React from "react";
+import { useRouter } from "next/navigation";
+import { Minus, Pencil, Plus, Printer, Search } from "lucide-react";
+
+import { adjustPosStock, upsertPosProduct } from "@/actions/pos";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { ean13Bars, generateInternalBarcode, isValidEan13 } from "@/lib/barcode";
+import type { PosProduct, PosProductInput } from "@/lib/pos-types";
+
+const SHOP_NAME = "Famous Bag House";
+const MAX_LABELS_PER_PRODUCT = 200;
+
+const inr = new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+  maximumFractionDigits: 0,
+});
+
+interface ProductFormState {
+  id?: string;
+  barcode: string;
+  name: string;
+  category: string;
+  dealerCode: string;
+  purchaseCode: string;
+  sellingPrice: string;
+  stockQty: string;
+  lowStockThreshold: string;
+  active: boolean;
+}
+
+const EMPTY_FORM: ProductFormState = {
+  barcode: "",
+  name: "",
+  category: "",
+  dealerCode: "",
+  purchaseCode: "",
+  sellingPrice: "",
+  stockQty: "0",
+  lowStockThreshold: "3",
+  active: true,
+};
+
+function toForm(p: PosProduct): ProductFormState {
+  return {
+    id: p.id,
+    barcode: p.barcode,
+    name: p.name,
+    category: p.category,
+    dealerCode: p.dealerCode,
+    purchaseCode: p.purchaseCode,
+    sellingPrice: String(p.sellingPrice),
+    stockQty: String(p.stockQty),
+    lowStockThreshold: String(p.lowStockThreshold),
+    active: p.active,
+  };
+}
+
+/** EAN-13 bars as SVG rects (consecutive modules merged into one rect). */
+function BarcodeSvg({ code }: { code: string }) {
+  const bars = ean13Bars(code);
+  if (!bars) return null;
+  const quietZone = 9; // modules of white space either side, for scanners
+  const width = bars.length + quietZone * 2;
+  const rects: React.ReactNode[] = [];
+  let runStart: number | null = null;
+  for (let i = 0; i <= bars.length; i++) {
+    const isBar = i < bars.length && bars[i];
+    if (isBar && runStart === null) runStart = i;
+    if (!isBar && runStart !== null) {
+      rects.push(
+        <rect
+          key={runStart}
+          x={runStart + quietZone}
+          y={0}
+          width={i - runStart}
+          height={40}
+          fill="#000"
+        />,
+      );
+      runStart = null;
+    }
+  }
+  return (
+    <svg
+      viewBox={`0 0 ${width} 40`}
+      className="h-[9mm] w-full"
+      preserveAspectRatio="none"
+      shapeRendering="crispEdges"
+      role="img"
+      aria-label={`Barcode ${code}`}
+    >
+      <rect x={0} y={0} width={width} height={40} fill="#fff" />
+      {rects}
+    </svg>
+  );
+}
+
+function ProductLabel({ product }: { product: PosProduct }) {
+  const valid = isValidEan13(product.barcode);
+  return (
+    <div className="pos-label flex h-[30mm] w-[50mm] flex-col items-center justify-between overflow-hidden rounded-sm border border-dashed border-neutral-300 bg-white px-[2mm] py-[1.5mm] text-center text-black">
+      <div className="w-full">
+        <p className="text-[7pt] font-bold uppercase leading-tight tracking-wide">
+          {SHOP_NAME}
+        </p>
+        <p className="line-clamp-2 text-[8pt] font-medium leading-tight">
+          {product.name}
+        </p>
+      </div>
+      {valid ? (
+        <div className="w-full">
+          <BarcodeSvg code={product.barcode} />
+          <p className="font-mono text-[7pt] leading-tight tracking-[0.2em]">
+            {product.barcode}
+          </p>
+        </div>
+      ) : (
+        <p className="break-all font-mono text-[13pt] font-bold leading-tight">
+          {product.barcode}
+        </p>
+      )}
+      <p className="text-[10pt] font-bold leading-tight">
+        {inr.format(product.sellingPrice)}
+        {product.category ? (
+          <span className="ml-2 text-[7pt] font-normal text-neutral-600">
+            {product.category}
+          </span>
+        ) : null}
+      </p>
+    </div>
+  );
+}
+
+export function ProductMasterClient({
+  products,
+  categories,
+  dealers,
+}: {
+  products: PosProduct[];
+  categories: string[];
+  dealers: string[];
+}) {
+  const router = useRouter();
+  const [rows, setRows] = React.useState<PosProduct[]>(products);
+  const [search, setSearch] = React.useState("");
+  const [lowStockOnly, setLowStockOnly] = React.useState(false);
+  const [form, setForm] = React.useState<ProductFormState | null>(null);
+  const [saving, setSaving] = React.useState(false);
+  const [busyId, setBusyId] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<string | null>(null);
+  const [notice, setNotice] = React.useState<string | null>(null);
+  const [labelQty, setLabelQty] = React.useState<Record<string, number>>({});
+  const formRef = React.useRef<HTMLDivElement | null>(null);
+
+  // Server data wins whenever the page refreshes.
+  React.useEffect(() => {
+    setRows(products);
+  }, [products]);
+
+  const qtyFor = React.useCallback(
+    (p: PosProduct): number =>
+      labelQty[p.id] ?? (p.stockQty > 0 ? Math.min(p.stockQty, MAX_LABELS_PER_PRODUCT) : 1),
+    [labelQty],
+  );
+
+  const filtered = React.useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return rows.filter((p) => {
+      if (lowStockOnly && p.stockQty > p.lowStockThreshold) return false;
+      if (!q) return true;
+      return [p.barcode, p.name, p.category, p.dealerCode, p.purchaseCode]
+        .join(" ")
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [rows, search, lowStockOnly]);
+
+  const labelProducts = React.useMemo(
+    () =>
+      rows.flatMap((p) =>
+        Array.from({ length: qtyFor(p) }, (_, i) => ({
+          key: `${p.id}-${i}`,
+          product: p,
+        })),
+      ),
+    [rows, qtyFor],
+  );
+
+  function openForm(next: ProductFormState) {
+    setForm(next);
+    setError(null);
+    setNotice(null);
+    // Let the card render, then bring it into view (mobile especially).
+    requestAnimationFrame(() =>
+      formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
+    );
+  }
+
+  function patchForm(patch: Partial<ProductFormState>) {
+    setForm((prev) => (prev ? { ...prev, ...patch } : prev));
+  }
+
+  function handleGenerateBarcode() {
+    if (!form) return;
+    const taken = new Set(
+      rows.filter((p) => p.id !== form.id).map((p) => p.barcode),
+    );
+    let seed = Date.now() % 1_000_000_000;
+    let code = generateInternalBarcode(seed);
+    for (let attempt = 0; attempt < 100 && taken.has(code); attempt++) {
+      seed += 1;
+      code = generateInternalBarcode(seed);
+    }
+    patchForm({ barcode: code });
+  }
+
+  async function handleSave(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!form || saving) return;
+    const sellingPrice = Number(form.sellingPrice);
+    const stockQty = Number(form.stockQty);
+    const lowStockThreshold = Number(form.lowStockThreshold);
+    if (!form.barcode.trim() || !form.name.trim() || !form.category.trim()) {
+      setError("Barcode, name and category are required.");
+      return;
+    }
+    if (
+      [sellingPrice, stockQty, lowStockThreshold].some(
+        (n) => !Number.isFinite(n) || n < 0,
+      )
+    ) {
+      setError("Price, stock and low-stock threshold must be 0 or more.");
+      return;
+    }
+    const input: PosProductInput = {
+      id: form.id,
+      barcode: form.barcode.trim(),
+      name: form.name.trim(),
+      category: form.category.trim(),
+      dealerCode: form.dealerCode.trim(),
+      purchaseCode: form.purchaseCode.trim().toUpperCase(),
+      sellingPrice: Math.round(sellingPrice),
+      stockQty: Math.round(stockQty),
+      lowStockThreshold: Math.round(lowStockThreshold),
+      active: form.active,
+    };
+    setSaving(true);
+    setError(null);
+    try {
+      const result = await upsertPosProduct(input);
+      if (result.status === "error") {
+        setError(result.message);
+        return;
+      }
+      setNotice(
+        form.id ? `Saved ${result.data.name}.` : `Added ${result.data.name}.`,
+      );
+      setForm(null);
+      router.refresh();
+    } catch {
+      setError("Failed to save product. Please try again.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleAdjust(product: PosProduct, delta: number) {
+    if (busyId) return;
+    if (delta < 0 && product.stockQty <= 0) return;
+    setBusyId(product.id);
+    setError(null);
+    // Optimistic, reverted below if the server rejects it.
+    setRows((prev) =>
+      prev.map((p) =>
+        p.id === product.id
+          ? { ...p, stockQty: Math.max(0, p.stockQty + delta) }
+          : p,
+      ),
+    );
+    try {
+      const result = await adjustPosStock(product.id, delta);
+      if (result.status === "error") {
+        setRows(products);
+        setError(result.message);
+        return;
+      }
+      router.refresh();
+    } catch {
+      setRows(products);
+      setError("Failed to adjust stock. Please try again.");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  function setQty(product: PosProduct, value: string) {
+    const parsed = Math.floor(Number(value));
+    const qty = Number.isFinite(parsed)
+      ? Math.min(Math.max(parsed, 0), MAX_LABELS_PER_PRODUCT)
+      : 0;
+    setLabelQty((prev) => ({ ...prev, [product.id]: qty }));
+  }
+
+  const barcodeHint =
+    form && form.barcode.trim()
+      ? isValidEan13(form.barcode.trim())
+        ? { text: "Valid EAN-13 — labels will print scannable bars.", ok: true }
+        : {
+            text: "Not a valid EAN-13 — it will still save, but labels print this code as large text instead of bars. Use Generate for a scannable internal code.",
+            ok: false,
+          }
+      : null;
+
+  return (
+    <div className="space-y-6">
+      {/* Print: hide the whole app chrome, show only the label sheet. */}
+      <style>{`
+        @media print {
+          @page { margin: 8mm; }
+          @supports selector(body:has(*)) {
+            body *:not(:has(.pos-label-print-area)):not(.pos-label-print-area):not(.pos-label-print-area *) {
+              display: none !important;
+            }
+            body *:has(.pos-label-print-area) {
+              display: block !important;
+              position: static !important;
+              width: auto !important;
+              max-width: none !important;
+              height: auto !important;
+              margin: 0 !important;
+              padding: 0 !important;
+              overflow: visible !important;
+              transform: none !important;
+            }
+          }
+          .pos-label-print-area {
+            display: flex !important;
+            flex-wrap: wrap;
+            gap: 2mm;
+          }
+          .pos-label {
+            border-color: transparent !important;
+            break-inside: avoid;
+            page-break-inside: avoid;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+          }
+        }
+      `}</style>
+
+      {error ? (
+        <p className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
+      {notice ? (
+        <p className="rounded-md border border-green-600/40 bg-green-50 p-3 text-sm text-green-700 dark:bg-green-950 dark:text-green-300">
+          {notice}
+        </p>
+      ) : null}
+
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative min-w-56 flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search barcode, name, category, dealer, code…"
+            className="pl-9"
+            aria-label="Search products"
+          />
+        </div>
+        <label className="flex items-center gap-2 text-sm">
+          <Switch
+            checked={lowStockOnly}
+            onCheckedChange={setLowStockOnly}
+            aria-label="Show low stock only"
+          />
+          Low stock only
+        </label>
+        <Button type="button" onClick={() => openForm({ ...EMPTY_FORM })}>
+          <Plus className="mr-2 size-4" />
+          Add product
+        </Button>
+      </div>
+
+      {form ? (
+        <div ref={formRef}>
+          <Card>
+            <CardHeader>
+              <CardTitle>{form.id ? "Edit product" : "Add product"}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleSave} className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2 sm:col-span-2">
+                  <Label htmlFor="pm-barcode">Barcode *</Label>
+                  <div className="flex gap-2">
+                    <Input
+                      id="pm-barcode"
+                      value={form.barcode}
+                      onChange={(e) => patchForm({ barcode: e.target.value })}
+                      placeholder="Scan/type manufacturer barcode, or generate one"
+                      autoComplete="off"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={handleGenerateBarcode}
+                      className="shrink-0"
+                    >
+                      Generate barcode
+                    </Button>
+                  </div>
+                  {barcodeHint ? (
+                    <p
+                      className={
+                        barcodeHint.ok
+                          ? "text-xs text-green-700 dark:text-green-400"
+                          : "text-xs text-amber-700 dark:text-amber-400"
+                      }
+                    >
+                      {barcodeHint.text}
+                    </p>
+                  ) : null}
+                </div>
+
+                <div className="space-y-2 sm:col-span-2">
+                  <Label htmlFor="pm-name">Product name *</Label>
+                  <Input
+                    id="pm-name"
+                    value={form.name}
+                    onChange={(e) => patchForm({ name: e.target.value })}
+                    placeholder="e.g. Safari Trolley Bag 65cm Blue"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="pm-category">Category *</Label>
+                  <Input
+                    id="pm-category"
+                    value={form.category}
+                    onChange={(e) => patchForm({ category: e.target.value })}
+                    list="pm-categories"
+                    placeholder="e.g. Trolley Bag"
+                  />
+                  <datalist id="pm-categories">
+                    {categories.map((c) => (
+                      <option key={c} value={c} />
+                    ))}
+                  </datalist>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="pm-dealer">Dealer</Label>
+                  <Input
+                    id="pm-dealer"
+                    value={form.dealerCode}
+                    onChange={(e) => patchForm({ dealerCode: e.target.value })}
+                    list="pm-dealers"
+                    placeholder="Dealer name/code"
+                  />
+                  <datalist id="pm-dealers">
+                    {dealers.map((d) => (
+                      <option key={d} value={d} />
+                    ))}
+                  </datalist>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="pm-code">Purchase code</Label>
+                  <Input
+                    id="pm-code"
+                    value={form.purchaseCode}
+                    onChange={(e) =>
+                      patchForm({ purchaseCode: e.target.value.toUpperCase() })
+                    }
+                    placeholder="e.g. ECBB"
+                    autoComplete="off"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="pm-price">Selling price (₹) *</Label>
+                  <Input
+                    id="pm-price"
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    value={form.sellingPrice}
+                    onChange={(e) => patchForm({ sellingPrice: e.target.value })}
+                    placeholder="2300"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="pm-stock">Stock qty</Label>
+                  <Input
+                    id="pm-stock"
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    value={form.stockQty}
+                    onChange={(e) => patchForm({ stockQty: e.target.value })}
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="pm-threshold">Low-stock threshold</Label>
+                  <Input
+                    id="pm-threshold"
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    value={form.lowStockThreshold}
+                    onChange={(e) =>
+                      patchForm({ lowStockThreshold: e.target.value })
+                    }
+                  />
+                </div>
+
+                <label className="flex items-center gap-2 text-sm sm:col-span-2">
+                  <Switch
+                    checked={form.active}
+                    onCheckedChange={(active) => patchForm({ active })}
+                    aria-label="Product active"
+                  />
+                  Active (can be scanned &amp; billed)
+                </label>
+
+                <div className="flex gap-2 sm:col-span-2">
+                  <Button type="submit" disabled={saving}>
+                    {saving ? "Saving…" : form.id ? "Save changes" : "Add product"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={saving}
+                    onClick={() => setForm(null)}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+        </div>
+      ) : null}
+
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Barcode</TableHead>
+            <TableHead>Name</TableHead>
+            <TableHead>Category</TableHead>
+            <TableHead>Dealer</TableHead>
+            <TableHead>Code</TableHead>
+            <TableHead className="text-right">Price</TableHead>
+            <TableHead>Stock</TableHead>
+            <TableHead>Active</TableHead>
+            <TableHead>Labels</TableHead>
+            <TableHead className="text-right">Edit</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {filtered.map((p) => {
+            const outOfStock = p.stockQty <= 0;
+            const lowStock = !outOfStock && p.stockQty <= p.lowStockThreshold;
+            return (
+              <TableRow key={p.id} className={p.active ? undefined : "opacity-60"}>
+                <TableCell className="font-mono text-xs">{p.barcode}</TableCell>
+                <TableCell className="font-medium">{p.name}</TableCell>
+                <TableCell>{p.category}</TableCell>
+                <TableCell>{p.dealerCode || "—"}</TableCell>
+                <TableCell>{p.purchaseCode || "—"}</TableCell>
+                <TableCell className="text-right">
+                  {inr.format(p.sellingPrice)}
+                </TableCell>
+                <TableCell>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      className="size-7"
+                      disabled={busyId !== null || outOfStock}
+                      onClick={() => void handleAdjust(p, -1)}
+                      aria-label={`Decrease stock of ${p.name}`}
+                    >
+                      <Minus className="size-3.5" />
+                    </Button>
+                    <span className="min-w-8 text-center tabular-nums">
+                      {p.stockQty}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      className="size-7"
+                      disabled={busyId !== null}
+                      onClick={() => void handleAdjust(p, 1)}
+                      aria-label={`Increase stock of ${p.name}`}
+                    >
+                      <Plus className="size-3.5" />
+                    </Button>
+                    {outOfStock ? (
+                      <Badge variant="destructive">Out of stock</Badge>
+                    ) : lowStock ? (
+                      <Badge variant="destructive">Low stock</Badge>
+                    ) : null}
+                  </div>
+                </TableCell>
+                <TableCell>
+                  <Badge variant={p.active ? "success" : "secondary"}>
+                    {p.active ? "Active" : "Inactive"}
+                  </Badge>
+                </TableCell>
+                <TableCell>
+                  <Input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={MAX_LABELS_PER_PRODUCT}
+                    value={qtyFor(p)}
+                    onChange={(e) => setQty(p, e.target.value)}
+                    className="h-8 w-20"
+                    aria-label={`Label quantity for ${p.name}`}
+                  />
+                </TableCell>
+                <TableCell className="text-right">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-8"
+                    onClick={() => openForm(toForm(p))}
+                    aria-label={`Edit ${p.name}`}
+                  >
+                    <Pencil className="size-4" />
+                  </Button>
+                </TableCell>
+              </TableRow>
+            );
+          })}
+          {filtered.length === 0 ? (
+            <TableRow>
+              <TableCell colSpan={10} className="py-8 text-center text-muted-foreground">
+                {rows.length === 0
+                  ? "No products yet. Add your first 3–5 products, print labels, and test scanning before adding the full range."
+                  : "No products match this search/filter."}
+              </TableCell>
+            </TableRow>
+          ) : null}
+        </TableBody>
+      </Table>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Print barcode labels (50 × 30 mm)</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="mr-2 text-sm text-muted-foreground">
+              {labelProducts.length} label{labelProducts.length === 1 ? "" : "s"}{" "}
+              ready. Quantity defaults to stock (or 1); set 0 to skip a product.
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                setLabelQty(
+                  Object.fromEntries(
+                    rows.map((p) => [
+                      p.id,
+                      p.stockQty > 0
+                        ? Math.min(p.stockQty, MAX_LABELS_PER_PRODUCT)
+                        : 1,
+                    ]),
+                  ),
+                )
+              }
+            >
+              Qty = stock
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                setLabelQty(Object.fromEntries(rows.map((p) => [p.id, 0])))
+              }
+            >
+              Clear
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={labelProducts.length === 0}
+              onClick={() => window.print()}
+            >
+              <Printer className="mr-2 size-4" />
+              Print labels
+            </Button>
+          </div>
+
+          {labelProducts.length > 0 ? (
+            <div className="pos-label-print-area flex flex-wrap gap-[2mm]">
+              {labelProducts.map(({ key, product }) => (
+                <ProductLabel key={key} product={product} />
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              No labels selected — increase a quantity in the table above.
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">
+            Tip: in the print dialog choose the label printer/paper, scale
+            100%, and turn off headers/footers. Test one sheet and scan a label
+            before printing in bulk.
+          </p>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

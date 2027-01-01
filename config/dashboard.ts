@@ -1,0 +1,88 @@
+import { UserRole } from "@prisma/client";
+
+import { SidebarNavItem } from "types";
+
+export const sidebarLinks: SidebarNavItem[] = [
+  {
+    title: "MENU",
+    items: [
+      {
+        href: "/admin",
+        icon: "laptop",
+        title: "Admin Panel",
+        authorizeOnly: UserRole.ADMIN,
+      },
+      { href: "/dashboard", icon: "dashboard", title: "Dashboard" },
+      { href: "/dashboard/charts", icon: "lineChart", title: "Analytics" },
+      { href: "/dashboard/pos", icon: "qrcode", title: "Scan to Bill" },
+      { href: "/dashboard/create-invoice", icon: "receiptIndianRupee", title: "Create Invoice"},
+      { href: "/dashboard/invoices", icon: "table", title: "Invoices"},
+      { href: "/dashboard/customers", icon: "usersRound", title: "Customers"},
+      {
+        href: "/admin/users",
+        icon: "usersRound",
+        title: "Users",
+        authorizeOnly: UserRole.ADMIN,
+      },
+      {
+        href: "/dashboard/product-master",
+        icon: "package",
+        title: "Product Master (Stock)",
+      },
+      {
+        href: "/dashboard/products-management",
+        icon: "package",
+        title: "Categories",      
+      },
+      {
+        href: "/dashboard/dealers-management",
+        icon: "package",
+        title: "Dealers",
+      },
+      {
+        href: "/admin/featured-products",
+        icon: "lineChart",
+        title: "Featured Products",
+        authorizeOnly: UserRole.ADMIN,
+      },
+      {
+        href: "/admin/featured-dealers",
+        icon: "lineChart",
+        title: "Featured Dealers",
+        authorizeOnly: UserRole.ADMIN,
+      },
+      {
+        href: "/admin/orders",
+        icon: "package",
+        title: "Orders",
+        authorizeOnly: UserRole.ADMIN,
+      },
+      {
+        href: "/admin/qr",
+        icon: "qrcode",
+        title: "QR Codes",
+        authorizeOnly: UserRole.ADMIN,
+      },
+      {
+        href: "#/dashboard/posts",
+        icon: "post",
+        title: "User Posts",
+        authorizeOnly: UserRole.USER,
+        disabled: true,
+      },
+    ],
+  },
+  {
+    title: "OPTIONS",
+    items: [
+      { href: "/dashboard/settings", icon: "settings", title: "Settings" },
+      {
+        href: "#",
+        icon: "messages",
+        title: "Support",
+        authorizeOnly: UserRole.USER,
+        disabled: true,
+      },
+    ],
+  },
+];
