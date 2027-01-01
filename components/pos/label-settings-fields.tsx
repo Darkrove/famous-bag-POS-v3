@@ -12,14 +12,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 import {
+  effectiveLabelSize,
   LABEL_PRESETS,
   labelTooNarrow,
   sanitizeLabelSettings,
   type LabelMode,
   type LabelSettings,
 } from "@/lib/label-settings";
+import { downloadLabelPng, mmToPx203 } from "@/lib/label-export";
 import type { PosProduct } from "@/lib/pos-types";
 import { ProductLabel, SAMPLE_LABEL_PRODUCT } from "@/components/pos/product-label";
 
@@ -110,6 +115,52 @@ export function LabelSettingsFields({
       </div>
       {(
         [
+          ["template", "Layout template", settings.template, [
+            ["standard", "Standard — shop / product / price / barcode"],
+            ["price-tag", "Price Tag — bordered PRICE box + barcode (Helett style)"],
+            ["compact", "Compact — price + barcode only"],
+            ["product-price", "Product + Price"],
+          ]],
+          ["orientation", "Orientation", settings.orientation, [
+            ["landscape", "Landscape"],
+            ["portrait", "Portrait (rotate 90°)"],
+          ]],
+          ["pricePosition", "Price position", settings.pricePosition, [
+            ["bottom", "Bottom"], ["top", "Top"], ["left", "Left"], ["right", "Right"],
+          ]],
+          ["barcodePosition", "Barcode position", settings.barcodePosition, [
+            ["bottom", "Bottom"], ["top", "Top"],
+          ]],
+          ["textAlign", "Text alignment", settings.textAlign, [
+            ["center", "Center"], ["left", "Left"],
+          ]],
+        ] as const
+      ).map(([key, label, value, options]) => (
+        <div key={key} className="space-y-2">
+          <Label htmlFor={`${idPrefix}-${key}`}>{label}</Label>
+          <Select
+            value={value}
+            disabled={disabled}
+            onValueChange={(v) =>
+              patch({
+                [key]: v,
+                ...(key === "template" && v === "price-tag" ? { showBorder: true } : {}),
+              } as Partial<LabelSettings>)
+            }
+          >
+            <SelectTrigger id={`${idPrefix}-${key}`} className="h-11 py-2.5">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {options.map(([v, l]) => (
+                <SelectItem key={v} value={v}>{l}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      ))}
+      {(
+        [
           ["width", "Width (mm)", "widthMm", 25, 120],
           ["height", "Height (mm)", "heightMm", 15, 100],
           ["gap", "Gap between labels (mm)", "gapMm", 0, 10],
@@ -140,8 +191,12 @@ export function LabelSettingsFields({
           {(
             [
               ["showShopName", "Shop name"],
+              ["showProductName", "Product name"],
               ["showCategory", "Category"],
               ["showPrice", "Price"],
+              ["showCode", "Code (purchase/dealer)"],
+              ["showBarcodeNumber", "Barcode number"],
+              ["showBorder", "Border"],
             ] as const
           ).map(([key, label]) => (
             <label key={key} className="flex items-center gap-2 text-sm">
@@ -156,10 +211,50 @@ export function LabelSettingsFields({
           ))}
         </div>
       </div>
+      {(
+        [
+          ["priceFontScale", "Price font size", 50, 200, "%"],
+          ["productFontScale", "Product font size", 50, 200, "%"],
+          ["barcodeHeightPct", "Barcode height", 10, 60, "% of label"],
+          ["barcodeWidthPct", "Barcode width", 40, 100, "% of printable"],
+        ] as const
+      ).map(([key, label, min, max, unit]) => (
+        <div key={key} className="space-y-2">
+          <Label htmlFor={`${idPrefix}-${key}`}>
+            {label}: {Math.round(settings[key])}{unit}
+          </Label>
+          <Slider
+            id={`${idPrefix}-${key}`}
+            min={min}
+            max={max}
+            step={5}
+            disabled={disabled}
+            value={[settings[key]]}
+            onValueChange={([v]) => patch({ [key]: v } as Partial<LabelSettings>)}
+            aria-label={label}
+            className="py-3"
+          />
+        </div>
+      ))}
       <div className="space-y-2 sm:col-span-2 lg:col-span-4">
-        <p className="text-sm font-medium">
-          Live preview — {settings.widthMm} × {settings.heightMm} mm
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-sm font-medium">
+            Live preview — {effectiveLabelSize(settings).widthMm} × {effectiveLabelSize(settings).heightMm} mm
+            {" "}({mmToPx203(effectiveLabelSize(settings).widthMm)} × {mmToPx203(effectiveLabelSize(settings).heightMm)} px @ 203 DPI)
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            className="px-4 py-2.5"
+            onClick={() =>
+              void downloadLabelPng(previewProduct ?? SAMPLE_LABEL_PRODUCT, settings)
+                .then(() => toast.success("Label PNG downloaded — import it in WePrint / OpenLabel."))
+                .catch(() => toast.error("PNG export failed in this browser."))
+            }
+          >
+            Download label PNG (203 DPI)
+          </Button>
+        </div>
         <div className="overflow-x-auto rounded-md bg-muted/40 p-3">
           <ProductLabel product={previewProduct ?? SAMPLE_LABEL_PRODUCT} settings={settings} />
         </div>
@@ -175,9 +270,13 @@ export function LabelSettingsFields({
         <p className="text-xs text-muted-foreground">
           In the print dialog: choose the label printer, paper ={" "}
           {settings.mode === "thermal"
-            ? `${settings.widthMm} × ${settings.heightMm} mm`
+            ? `${effectiveLabelSize(settings).widthMm} × ${effectiveLabelSize(settings).heightMm} mm`
             : "A4"}
           , scale 100% (not Fit), margins None, headers/footers off.
+          Helett-type Bluetooth printer (58 mm max, 203 DPI): iPhone browser
+          cannot print to it directly — download the PNG and import/print it
+          from the WePrint / OpenLabel app at the same sticker size; on
+          Windows/Mac use the USB driver with this page&apos;s Print button.
         </p>
       </div>
     </div>

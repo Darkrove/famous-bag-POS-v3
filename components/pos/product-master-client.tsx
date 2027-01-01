@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Minus, Pencil, Plus, Printer, Search } from "lucide-react";
+import { Download, FileArchive, Minus, Pencil, Plus, Printer, Search } from "lucide-react";
 
 import { toast } from "sonner";
 
@@ -34,11 +34,13 @@ import { generateInternalBarcode, isValidEan13 } from "@/lib/barcode";
 import {
   clampNum,
   DEFAULT_LABEL_SETTINGS,
+  effectiveLabelSize,
   LABEL_SETTINGS_STORAGE_KEY,
   sanitizeLabelSettings,
   type LabelSettings,
 } from "@/lib/label-settings";
 import { LabelSettingsFields } from "@/components/pos/label-settings-fields";
+import { downloadLabelPng, downloadLabelsZip } from "@/lib/label-export";
 import { ProductLabel } from "@/components/pos/product-label";
 import type { PosProduct, PosProductInput } from "@/lib/pos-types";
 
@@ -315,7 +317,7 @@ export function ProductMasterClient({
         @media print {
           @page {
             ${labelSettings.mode === "thermal"
-              ? `size: ${labelSettings.widthMm}mm ${labelSettings.heightMm}mm; margin: 0;`
+              ? `size: ${effectiveLabelSize(labelSettings).widthMm}mm ${effectiveLabelSize(labelSettings).heightMm}mm; margin: 0;`
               : `size: A4; margin: ${labelSettings.marginMm}mm;`}
           }
           @supports selector(body:has(*)) {
@@ -654,6 +656,20 @@ export function ProductMasterClient({
                     type="button"
                     variant="ghost"
                     size="icon"
+                    onClick={() =>
+                      void downloadLabelPng(p, labelSettings)
+                        .then(() => toast.success(`Label PNG for ${p.name} downloaded (203 DPI).`))
+                        .catch(() => toast.error("PNG export failed in this browser."))
+                    }
+                    aria-label={`Download label PNG for ${p.name}`}
+                    title="Download label PNG (203 DPI) for WePrint / OpenLabel"
+                  >
+                    <Download className="size-4" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
                     onClick={() => openForm(toForm(p))}
                     aria-label={`Edit ${p.name}`}
                   >
@@ -679,7 +695,7 @@ export function ProductMasterClient({
 
       <Card>
         <CardHeader>
-          <CardTitle>Print barcode labels ({labelSettings.widthMm} × {labelSettings.heightMm} mm)</CardTitle>
+          <CardTitle>Print barcode labels ({effectiveLabelSize(labelSettings).widthMm} × {effectiveLabelSize(labelSettings).heightMm} mm)</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="rounded-lg border p-4">
@@ -744,6 +760,25 @@ export function ProductMasterClient({
             </Button>
             <Button
               type="button"
+              variant="outline"
+              className="px-4 py-2.5"
+              disabled={rows.every((p) => qtyFor(p) === 0)}
+              onClick={() => {
+                const selected = rows.filter((p) => qtyFor(p) > 0);
+                void downloadLabelsZip(selected, labelSettings)
+                  .then(() =>
+                    toast.success(
+                      `${selected.length} label PNGs (203 DPI) downloaded as ZIP — import in WePrint / OpenLabel.`,
+                    ),
+                  )
+                  .catch(() => toast.error("ZIP export failed in this browser."));
+              }}
+            >
+              <FileArchive className="mr-2 size-4" />
+              Download PNGs ZIP (203 DPI)
+            </Button>
+            <Button
+              type="button"
               className="px-4 py-2.5"
               disabled={labelProducts.length === 0}
               onClick={() => window.print()}
@@ -765,7 +800,10 @@ export function ProductMasterClient({
             </p>
           )}
           <p className="text-xs text-muted-foreground">
-            Tip: print one test label first and scan it. If it is shifted,
+            Helett-type Bluetooth printer: download PNG/ZIP and print from
+            the WePrint / OpenLabel app (iPhone browser cannot Bluetooth-print
+            directly); set the app sticker size to match Settings. USB on
+            Windows/Mac can print from here. Tip: print one test label first and scan it. If it is shifted,
             check printer paper size matches the sticker size above and scale
             is 100% with margins None.
           </p>

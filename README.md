@@ -43,8 +43,10 @@ only **adds** things; it does not rename, drop or alter existing data:
 - New table `app_settings` (key/value, migration
   `20270101200000_app_settings_label`) — shop-wide settings, currently the
   barcode label/sticker defaults from **Settings → Barcode label / sticker**
-  (preset/custom size, gap, margin, thermal/A4, copies default, show
-  shop name/category/price). Admin saves, all staff read; Product Master
+  (preset/custom size, gap, margin, thermal/A4, copies default, layout
+  template — Standard / Price Tag / Compact / Product+Price — orientation,
+  price/barcode position, alignment, element toggles, font/barcode sliders,
+  border). Admin saves, all staff read; Product Master
   label printing loads these defaults and can override per print run.
   Before this migration runs, label settings fall back to device
   localStorage, so printing keeps working.
@@ -93,7 +95,15 @@ redeploy, and carry on.
   GS1 in-store range, so they never clash with manufacturer barcodes) or
   keep the manufacturer's barcode. Print 50 × 30 mm labels with shop name,
   product name, price and scannable EAN-13 bars; quantity defaults to stock
-  on hand. Non-EAN-13 codes print as large text instead of bars.
+  on hand. Non-EAN-13 codes print as large text instead of bars. Layout is
+  customizable in Settings (templates incl. a Helett-style bordered PRICE
+  tag, positions, alignment, sliders). For Helett H65C-type Bluetooth
+  printers (58 mm max width, 203 DPI, WePrint/OpenLabel app): an iPhone
+  browser cannot Bluetooth-print directly, so download the label PNG
+  (exact mm → px at 203 DPI, single per product or ZIP of selected) from
+  Product Master and import it in the app at the same sticker size; on
+  Windows/Mac the USB driver can print from the browser (100% scale,
+  margins None). Print/scan one test label before bulk.
 - **Everything from v2**: invoices, customers, dealers, analytics and the
   day-end report, invite-only registration and Google sign-in — on the
   shared data.

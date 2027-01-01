@@ -6,6 +6,11 @@
  */
 
 export type LabelMode = "thermal" | "sheet";
+export type LabelTemplate = "standard" | "price-tag" | "compact" | "product-price";
+export type LabelOrientation = "landscape" | "portrait";
+export type LabelPricePosition = "top" | "bottom" | "left" | "right";
+export type LabelTextAlign = "left" | "center";
+export type LabelBarcodePosition = "top" | "bottom";
 
 export interface LabelSettings {
   preset: string;
@@ -19,6 +24,21 @@ export interface LabelSettings {
   showShopName: boolean;
   showCategory: boolean;
   showPrice: boolean;
+  showProductName: boolean;
+  showCode: boolean;
+  showBarcodeNumber: boolean;
+  template: LabelTemplate;
+  orientation: LabelOrientation;
+  pricePosition: LabelPricePosition;
+  textAlign: LabelTextAlign;
+  barcodePosition: LabelBarcodePosition;
+  /** Percentage multipliers, 50–200. */
+  priceFontScale: number;
+  productFontScale: number;
+  /** Barcode height as % of label height; width as % of printable width. */
+  barcodeHeightPct: number;
+  barcodeWidthPct: number;
+  showBorder: boolean;
 }
 
 export const LABEL_PRESETS: {
@@ -51,6 +71,19 @@ export const DEFAULT_LABEL_SETTINGS: LabelSettings = {
   showShopName: true,
   showCategory: true,
   showPrice: true,
+  showProductName: true,
+  showCode: true,
+  showBarcodeNumber: true,
+  template: "standard",
+  orientation: "landscape",
+  pricePosition: "bottom",
+  textAlign: "center",
+  barcodePosition: "bottom",
+  priceFontScale: 100,
+  productFontScale: 100,
+  barcodeHeightPct: 30,
+  barcodeWidthPct: 100,
+  showBorder: false,
 };
 
 /** localStorage fallback cache key (pre-migration / no saved DB settings). */
@@ -76,10 +109,30 @@ export function sanitizeLabelSettings(
     showShopName: base.showShopName !== false,
     showCategory: base.showCategory !== false,
     showPrice: base.showPrice !== false,
+    showProductName: base.showProductName !== false,
+    showCode: base.showCode !== false,
+    showBarcodeNumber: base.showBarcodeNumber !== false,
+    template: (["standard", "price-tag", "compact", "product-price"] as const).includes(base.template as LabelTemplate) ? base.template : "standard",
+    orientation: base.orientation === "portrait" ? "portrait" : "landscape",
+    pricePosition: (["top", "bottom", "left", "right"] as const).includes(base.pricePosition as LabelPricePosition) ? base.pricePosition : "bottom",
+    textAlign: base.textAlign === "left" ? "left" : "center",
+    barcodePosition: base.barcodePosition === "top" ? "top" : "bottom",
+    priceFontScale: clampNum(Number(base.priceFontScale), 50, 200, 100),
+    productFontScale: clampNum(Number(base.productFontScale), 50, 200, 100),
+    barcodeHeightPct: clampNum(Number(base.barcodeHeightPct), 10, 60, 30),
+    barcodeWidthPct: clampNum(Number(base.barcodeWidthPct), 40, 100, 100),
+    showBorder: base.showBorder === true,
   };
+}
+
+/** Physical size after orientation: portrait swaps width/height (rotate 90°). */
+export function effectiveLabelSize(settings: LabelSettings): { widthMm: number; heightMm: number } {
+  return settings.orientation === "portrait"
+    ? { widthMm: settings.heightMm, heightMm: settings.widthMm }
+    : { widthMm: settings.widthMm, heightMm: settings.heightMm };
 }
 
 /** EAN-13 needs roughly this much printable width to scan reliably. */
 export function labelTooNarrow(settings: LabelSettings): boolean {
-  return settings.widthMm - settings.marginMm * 2 < 34;
+  return effectiveLabelSize(settings).widthMm - settings.marginMm * 2 < 34;
 }
