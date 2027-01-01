@@ -10,7 +10,8 @@ import type {
   PosProductInput,
   PosResult,
 } from "@/lib/pos-types";
-import { calculateProfit } from "@/lib/utils";
+import { allocateDiscount, lineDiscountAmount } from "@/lib/invoice-discount";
+import { calculateProfitFromAmount } from "@/lib/utils";
 
 async function requireUser() {
   const session = await auth();
@@ -163,15 +164,52 @@ export async function createPosInvoice(
   if (!input.items.length)
     return { status: "error", message: "Bag is empty." };
 
-  const subtotal = input.items.reduce(
-    (s, i) => s + i.price * i.quantity,
-    0,
+  // Discount order: per-line discount first (₹ total for the line or % of
+  // its gross), then the optional extra bill discount spread across the
+  // after-line amounts. InvoiceItem.price/amount store the FINAL charged
+  // values, so analytics (which sum item amount/profit) equal cash collected.
+  const grossLines = input.items.map((i) => {
+    const price = Math.max(0, Math.round(i.price));
+    const quantity = Math.max(1, Math.round(i.quantity));
+    const grossAmount = price * quantity;
+    const lineDiscount = lineDiscountAmount(
+      grossAmount,
+      i.discountMode,
+      i.discountValue,
+    );
+    return { ...i, price, quantity, grossAmount, lineDiscount, afterLineAmount: grossAmount - lineDiscount };
+  });
+  const grossSubtotal = grossLines.reduce((s, i) => s + i.grossAmount, 0);
+  const lineDiscountTotal = grossLines.reduce((s, i) => s + i.lineDiscount, 0);
+  const afterLineSubtotal = grossSubtotal - lineDiscountTotal;
+  const billDiscount = Math.min(
+    Math.max(0, Math.round(input.discountAmount || 0)),
+    afterLineSubtotal,
   );
-  const discount = Math.min(
-    Math.max(0, Math.round(input.discountAmount)),
-    subtotal,
+  const billAllocation = allocateDiscount(
+    grossLines.map((i) => ({
+      amount: i.afterLineAmount,
+      quantity: i.quantity,
+      price: i.price,
+    })),
+    billDiscount,
   );
-  const total = subtotal - discount;
+  const lines = grossLines.map((i, idx) => {
+    const allocatedBillDiscount = billAllocation[idx]?.lineDiscount ?? 0;
+    const finalAmount = i.afterLineAmount - allocatedBillDiscount;
+    return {
+      ...i,
+      allocatedBillDiscount,
+      totalLineDiscount: i.lineDiscount + allocatedBillDiscount,
+      finalAmount,
+      // Whole-rupee unit rate closest to finalAmount / quantity; `amount`
+      // is the exact charged total when it does not divide evenly.
+      finalPrice: Math.round(finalAmount / i.quantity),
+      profit: calculateProfitFromAmount(i.purchaseCode, finalAmount, i.quantity),
+    };
+  });
+  const totalDiscount = lineDiscountTotal + billDiscount;
+  const total = afterLineSubtotal - billDiscount;
   const tendered =
     input.paymentMode === "Cash" && input.amountTendered != null
       ? Math.round(input.amountTendered)
@@ -180,9 +218,9 @@ export async function createPosInvoice(
     return { status: "error", message: "Amount tendered is less than total." };
   const change = tendered != null ? tendered - total : 0;
 
-  try {
-    const invoice = await db.$transaction(async (tx) => {
-      for (const item of input.items) {
+  const runCheckout = (includeAuditColumns: boolean) =>
+    db.$transaction(async (tx) => {
+      for (const item of lines) {
         const updated = await tx.productMaster.updateMany({
           where: {
             id: item.productMasterId,
@@ -232,12 +270,7 @@ export async function createPosInvoice(
         customerAddress: customer.address,
       };
 
-      const totalProfit =
-        input.items.reduce(
-          (s, i) =>
-            s + calculateProfit(i.purchaseCode, i.price, i.quantity),
-          0,
-        ) - discount;
+      const totalProfit = lines.reduce((s, i) => s + i.profit, 0);
 
       return tx.invoice.create({
         data: {
@@ -245,28 +278,50 @@ export async function createPosInvoice(
           cashierName: user.name ?? user.email ?? "POS",
           totalAmount: total,
           totalProfit,
-          totalQuantity: input.items.reduce((s, i) => s + i.quantity, 0),
+          totalQuantity: lines.reduce((s, i) => s + i.quantity, 0),
           paymentMode: input.paymentMode,
           warrantyPeriod: input.warrantyPeriod,
-          discountAmount: discount,
+          discountAmount: totalDiscount,
           amountTendered: tendered,
           changeReturned: tendered != null ? change : null,
           items: {
-            create: input.items.map((i) => ({
+            create: lines.map((i) => ({
               productCategory: i.category,
               note: i.name,
               quantity: i.quantity,
-              price: i.price,
-              amount: i.price * i.quantity,
+              // FINAL charged rate/amount (after all discounts).
+              price: i.finalPrice,
+              amount: i.finalAmount,
               code: i.purchaseCode,
-              profit: calculateProfit(i.purchaseCode, i.price, i.quantity),
+              profit: i.profit,
               dealerCode: i.dealerCode,
               productMasterId: i.productMasterId,
+              // Internal audit only; never shown on the customer invoice.
+              ...(includeAuditColumns
+                ? {
+                    originalPrice: i.price,
+                    discountAmount: i.totalLineDiscount,
+                  }
+                : {}),
             })),
           },
         },
       });
     });
+
+  try {
+    let invoice;
+    try {
+      invoice = await runCheckout(true);
+    } catch (e) {
+      // Deploy-before-migrate safety: if the audit columns do not exist yet,
+      // the transaction rolled back (stock/customer untouched), so retry
+      // once without them. Final price/amount/profit are still stored.
+      const msg = e instanceof Error ? e.message : "";
+      if (!/originalPrice|discountAmount|P2022|column.*does not exist/i.test(msg))
+        throw e;
+      invoice = await runCheckout(false);
+    }
 
     revalidatePath("/dashboard/invoices");
     revalidatePath("/dashboard/pos");

@@ -67,10 +67,10 @@ export interface Props {
 const InvoiceLayout = ({ invoice, invoiceItem, canEdit, canDelete }: Props) => {
   const componentRef = useRef(null);
   const itemsSubtotal = invoiceItem.reduce((s, i) => s + i.amount, 0);
-  const discountAmount = Math.max(
-    0,
-    invoice.discountAmount ?? itemsSubtotal - invoice.totalAmount,
-  );
+  // New POS invoices store final line amounts; only legacy rows (stored
+  // amounts above the invoice total) need allocation. Never re-apply the
+  // stored audit discountAmount or the discount would count twice.
+  const discountAmount = Math.max(0, itemsSubtotal - invoice.totalAmount);
   const effectiveLines = allocateDiscount(
     invoiceItem.map((i) => ({
       amount: i.amount,

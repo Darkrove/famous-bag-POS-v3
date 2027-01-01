@@ -185,11 +185,8 @@ export function getDealerLabelFromValue(targetValue: string): string | undefined
   return dealer ? dealer.label : undefined;
 }
 
-export function calculateProfit(
-  code: string,
-  price: number,
-  quantity: number
-): number {
+/** Purchase cost decoded from the letter code (e.g. ECBB -> 7100... cipher). */
+export function purchaseCost(code: string): number {
   const codeToDigit: { [key: string]: number } = {
     B: 0,
     L: 9,
@@ -201,17 +198,33 @@ export function calculateProfit(
     O: 3,
     N: 2,
     E: 1,
-  }
+  };
+  const digits = code
+    .toUpperCase()
+    .split("")
+    .map((character) => codeToDigit[character]);
+  return parseInt(digits.join(""), 10);
+}
 
-  const characters: string[] = code.toUpperCase().split("")
-  const digits: number[] = characters.map((character) => codeToDigit[character])
-  const correspondingNumber: string = digits.join("")
-  const profit: number =
-    Number(price) * Number(quantity) -
-    parseInt(correspondingNumber, 10) * Number(quantity)
+export function calculateProfit(
+  code: string,
+  price: number,
+  quantity: number,
+): number {
+  return Number(price) * Number(quantity) - purchaseCost(code) * Number(quantity);
+}
 
-  console.log(profit)
-  return profit
+/**
+ * Profit from the FINAL amount actually charged for a line (after line +
+ * bill discount). Use this for discounted POS lines, where the final unit
+ * rate may not divide evenly by quantity.
+ */
+export function calculateProfitFromAmount(
+  code: string,
+  finalAmount: number,
+  quantity: number,
+): number {
+  return Math.round(finalAmount) - purchaseCost(code) * Number(quantity);
 }
 
 export function toCamelCase(str: string): string {

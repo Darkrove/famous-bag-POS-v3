@@ -1,8 +1,12 @@
 /**
  * Proportional discount allocation for invoice display.
  *
- * A POS bill stores original item prices/amounts plus one invoice-level
- * discountAmount. For display, the discount is spread across lines in
+ * New POS bills store FINAL item prices/amounts (after discount) plus
+ * Invoice.discountAmount as an internal total-discount audit figure, so
+ * display must NOT allocate that again. This helper is used at checkout /
+ * in the bag to spread an extra bill-level discount across lines, and for
+ * legacy invoices whose stored line amounts are still pre-discount
+ * (sum of amounts > invoice total). The discount is spread in
  * proportion to each line amount (largest-remainder rounding, whole
  * rupees) so that:
  *   sum(effective line totals) === subtotal - discount === invoice total
@@ -76,4 +80,18 @@ export function allocateDiscount(
       hasDiscount: allocated[i] > 0,
     };
   });
+}
+
+/** Per-line discount in whole rupees: ₹ total for the line, or % of gross. */
+export function lineDiscountAmount(
+  grossAmount: number,
+  mode: "amount" | "percent" | undefined,
+  value: number | undefined,
+): number {
+  const gross = Math.max(0, Math.round(grossAmount || 0));
+  const v = Number(value);
+  if (!Number.isFinite(v) || v <= 0 || gross <= 0) return 0;
+  if (mode === "percent")
+    return Math.min(gross, Math.round((gross * Math.min(v, 100)) / 100));
+  return Math.min(gross, Math.round(v));
 }

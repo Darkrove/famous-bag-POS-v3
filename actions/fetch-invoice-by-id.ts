@@ -21,6 +21,7 @@ export interface InvoicesResponse {
         customerAddress: string;
         cashierName: string;
         totalAmount: number;
+        discountAmount?: number;
         totalProfit: number;
         totalQuantity: number;
         paymentMode: string;
@@ -46,7 +47,23 @@ export async function getInvoiceById(billid: number): Promise<InvoicesResponse> 
                 id: billid,
             },
             include: {
-                items: true, // Assuming 'items' is the relation name for InvoiceItems
+                items: {
+          select: {
+            id: true,
+            invoiceId: true,
+            productCategory: true,
+            note: true,
+            quantity: true,
+            price: true,
+            amount: true,
+            code: true,
+            profit: true,
+            dealerCode: true,
+            productMasterId: true,
+            createdAt: true,
+            updatedAt: true,
+          },
+        },
             },
         });
 
@@ -67,6 +84,7 @@ export async function getInvoiceById(billid: number): Promise<InvoicesResponse> 
                 customerAddress: invoice.customerAddress,
                 cashierName: invoice.cashierName,
                 totalAmount: invoice.totalAmount,
+                discountAmount: invoice.discountAmount,
                 totalProfit: invoice.totalProfit,
                 totalQuantity: invoice.totalQuantity,
                 paymentMode: invoice.paymentMode,
@@ -75,7 +93,11 @@ export async function getInvoiceById(billid: number): Promise<InvoicesResponse> 
                 deliveredAt: invoice.deliveredAt,
                 deliveryOtpExpiresAt: invoice.deliveryOtpExpiresAt,
             },
-            invoiceItems: invoice.items,
+            invoiceItems: invoice.items.map((item) => ({
+                ...item,
+                originalPrice: null,
+                discountAmount: 0,
+            })),
         };
 
         return response;

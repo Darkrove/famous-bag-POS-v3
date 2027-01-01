@@ -115,6 +115,10 @@ model InvoiceItem {
   code            String
   profit          Int
   dealerCode      String
+  // POS v3 internal audit: original unit price + total discount for this
+  // line (line + allocated bill discount). price/amount above are FINAL.
+  originalPrice   Int?
+  discountAmount  Int      @default(0)
   productMasterId String?
   productMaster   ProductMaster? @relation(fields: [productMasterId], references: [id], onDelete: SetNull)
   createdAt       DateTime @default(now())

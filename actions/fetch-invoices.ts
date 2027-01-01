@@ -36,14 +36,37 @@ export async function fetchInvoices(
         },
       },
       include: {
-        items: true,
+        items: {
+          select: {
+            id: true,
+            invoiceId: true,
+            productCategory: true,
+            note: true,
+            quantity: true,
+            price: true,
+            amount: true,
+            code: true,
+            profit: true,
+            dealerCode: true,
+            productMasterId: true,
+            createdAt: true,
+            updatedAt: true,
+          },
+        },
       },
     });
 
     const data: InvoiceData[] = invoices.map((invoice) => {
-      const { deliveryOtpHash, deliveryOtpAttempts, ...safeInvoice } = invoice;
+      const { deliveryOtpHash, deliveryOtpAttempts, items, ...safeInvoice } =
+        invoice;
       return {
         ...safeInvoice,
+        // Audit columns are not selected (pre-migration safety).
+        items: items.map((item) => ({
+          ...item,
+          originalPrice: null,
+          discountAmount: 0,
+        })),
       };
     });
 

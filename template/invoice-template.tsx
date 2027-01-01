@@ -39,10 +39,8 @@ interface InvoiceProps {
 
 const InvoiceTemplate = ({ invoice, invoiceItem, totalSales, me }: InvoiceProps) => {
   const itemsSubtotal = invoiceItem.reduce((s, i) => s + i.amount, 0);
-  const discountAmount = Math.max(
-    0,
-    invoice.discountAmount ?? itemsSubtotal - totalSales,
-  );
+  // See invoice-layout: allocate only legacy pre-discount line amounts.
+  const discountAmount = Math.max(0, itemsSubtotal - totalSales);
   const effectiveLines = allocateDiscount(
     invoiceItem.map((i) => ({ amount: i.amount, quantity: i.quantity, price: i.price })),
     discountAmount,

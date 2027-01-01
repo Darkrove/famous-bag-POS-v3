@@ -37,6 +37,26 @@ only **adds** things; it does not rename, drop or alter existing data:
 - `Invoice.amountTendered` and `Invoice.changeReturned` — nullable integers.
 - `InvoiceItem.productMasterId` — nullable foreign key to `product_master`
   (`ON DELETE SET NULL`).
+- `InvoiceItem.originalPrice` (nullable) and `InvoiceItem.discountAmount`
+  (`NOT NULL DEFAULT 0`, migration `20270101180000_pos_line_discount_audit`)
+  — internal audit of the original unit price and total discount per line.
+
+**Discount truth:** per-line discounts (₹ total for the line, or % of the
+line amount) are set in the product sheet after scanning, and can be edited
+per line in the bag; an optional extra bill discount then applies on top.
+`InvoiceItem.price` / `amount` / `profit` store the **final charged**
+values, `Invoice.totalAmount` / `totalProfit` are their sums, and
+`Invoice.discountAmount` is the total discount given (internal only — the
+customer invoice shows final values with no discount mention). Analytics,
+category/dealer leaderboards and day-end therefore match cash collected.
+
+Deploying this code before running `prisma migrate deploy` is safe: POS
+checkout retries without the audit columns if they do not exist yet, and
+invoice reads do not select them. Run the migration once to start storing
+the per-line audit values. For POS test invoices created before this fix
+(stored line amounts still pre-discount), see the optional, idempotent
+`scripts/repair-legacy-pos-discount-invoices.sql` — preview first, back up,
+never run it blindly on production.
 
 Because every new column is nullable or defaulted, **v2 keeps working
 unchanged on the migrated database** — it simply ignores the new table and

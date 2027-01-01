@@ -69,7 +69,10 @@ import type {
   PosProduct,
 } from "@/lib/pos-types";
 import { cn } from "@/lib/utils";
-import { allocateDiscount } from "@/lib/invoice-discount";
+import {
+  allocateDiscount,
+  lineDiscountAmount,
+} from "@/lib/invoice-discount";
 
 const WARRANTY_OPTIONS = [
   { value: "0", label: "No warranty" },
@@ -186,6 +189,68 @@ const EMPTY_QUICK: QuickAddForm = {
   stock: "1",
 };
 
+function DiscountControl({
+  mode,
+  value,
+  onModeChange,
+  onValueChange,
+  label,
+}: {
+  mode: "amount" | "percent";
+  value: string;
+  onModeChange: (mode: "amount" | "percent") => void;
+  onValueChange: (value: string) => void;
+  label: string;
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <ToggleGroup
+        type="single"
+        variant="outline"
+        value={mode}
+        onValueChange={(v) => {
+          if (v === "amount" || v === "percent") onModeChange(v);
+        }}
+        aria-label={`${label} type`}
+      >
+        <ToggleGroupItem
+          value="amount"
+          aria-label={`${label} in rupees`}
+          className="min-w-11 px-3 py-2.5"
+        >
+          ₹
+        </ToggleGroupItem>
+        <ToggleGroupItem
+          value="percent"
+          aria-label={`${label} in percent`}
+          className="min-w-11 px-3 py-2.5"
+        >
+          %
+        </ToggleGroupItem>
+      </ToggleGroup>
+      <Input
+        value={value}
+        onChange={(e) => onValueChange(e.target.value)}
+        placeholder="0"
+        inputMode="decimal"
+        className="h-11 w-20 py-2.5 text-right"
+        aria-label={label}
+      />
+      {value !== "" && value !== "0" && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={`Remove ${label.toLowerCase()}`}
+          onClick={() => onValueChange("")}
+        >
+          <X className="size-4" />
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export function PosClient({
   products,
   categories,
@@ -202,6 +267,10 @@ export function PosClient({
   const [selected, setSelected] = useState<PosProduct | null>(null);
   const [sheetPrice, setSheetPrice] = useState("");
   const [sheetQty, setSheetQty] = useState(1);
+  const [sheetDiscountMode, setSheetDiscountMode] = useState<
+    "amount" | "percent"
+  >("amount");
+  const [sheetDiscountValue, setSheetDiscountValue] = useState("");
 
   const [quickOpen, setQuickOpen] = useState(false);
   const [quick, setQuick] = useState<QuickAddForm>(EMPTY_QUICK);
@@ -350,22 +419,45 @@ export function PosClient({
     () => bag.reduce((sum, item) => sum + item.price * item.quantity, 0),
     [bag],
   );
+  const bagLineDiscounts = bag.map((item) =>
+    lineDiscountAmount(
+      item.price * item.quantity,
+      item.discountMode,
+      item.discountValue,
+    ),
+  );
+  const lineDiscountTotal = bagLineDiscounts.reduce((a, b) => a + b, 0);
+  const afterLineSubtotal = subtotal - lineDiscountTotal;
+  // Extra bill-level discount, applied after per-line discounts.
   const discountAmount = useMemo(() => {
     const value = parseNum(discountValue);
     if (!Number.isFinite(value) || value <= 0) return 0;
     if (discountMode === "percent")
-      return Math.round((subtotal * Math.min(value, 100)) / 100);
-    return Math.min(Math.round(value), subtotal);
-  }, [discountValue, discountMode, subtotal]);
-  const total = subtotal - discountAmount;
-  const bagLines = allocateDiscount(
-    bag.map((i) => ({
-      amount: i.price * i.quantity,
+      return Math.round((afterLineSubtotal * Math.min(value, 100)) / 100);
+    return Math.min(Math.round(value), afterLineSubtotal);
+  }, [discountValue, discountMode, afterLineSubtotal]);
+  const totalDiscount = lineDiscountTotal + discountAmount;
+  const total = afterLineSubtotal - discountAmount;
+  const bagBillLines = allocateDiscount(
+    bag.map((i, idx) => ({
+      amount: i.price * i.quantity - bagLineDiscounts[idx],
       quantity: i.quantity,
       price: i.price,
     })),
     discountAmount,
   );
+  const bagLines = bag.map((item, idx) => {
+    const grossAmount = item.price * item.quantity;
+    const effectiveAmount = bagBillLines[idx]?.effectiveAmount ?? grossAmount;
+    return {
+      grossAmount,
+      lineDiscount: bagLineDiscounts[idx],
+      effectiveAmount,
+      effectiveRate:
+        item.quantity > 0 ? effectiveAmount / item.quantity : effectiveAmount,
+      hasDiscount: effectiveAmount < grossAmount,
+    };
+  });
 
   const searchResults = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -403,12 +495,24 @@ export function PosClient({
     setSelected(product);
     setSheetPrice(String(product.sellingPrice));
     setSheetQty(1);
+    setSheetDiscountMode("amount");
+    setSheetDiscountValue("");
   }
 
-  function addToBag(product: PosProduct, price: number, quantity: number) {
+  function addToBag(
+    product: PosProduct,
+    price: number,
+    quantity: number,
+    discountMode: "amount" | "percent" = "amount",
+    discountValue = 0,
+  ) {
     setBag((prev) => {
       const index = prev.findIndex(
-        (i) => i.productMasterId === product.id && i.price === price,
+        (i) =>
+          i.productMasterId === product.id &&
+          i.price === price &&
+          (i.discountMode ?? "amount") === discountMode &&
+          (i.discountValue ?? 0) === discountValue,
       );
       if (index >= 0) {
         const next = [...prev];
@@ -429,6 +533,8 @@ export function PosClient({
           purchaseCode: product.purchaseCode,
           price,
           quantity,
+          discountMode,
+          discountValue,
         },
       ];
     });
@@ -630,10 +736,15 @@ export function PosClient({
       );
       return;
     }
+    const sheetDiscount = parseNum(sheetDiscountValue);
     addToBag(
       selectedLive,
       Math.round(price),
       Math.min(sheetQty, selectedMaxQty),
+      sheetDiscountMode,
+      Number.isFinite(sheetDiscount) && sheetDiscount > 0
+        ? sheetDiscount
+        : 0,
     );
     setSelected(null);
     focusScanner();
@@ -712,6 +823,15 @@ export function PosClient({
           ? { ...i, quantity: Math.max(1, i.quantity + delta) }
           : i,
       ),
+    );
+  }
+
+  function updateBagDiscount(
+    index: number,
+    patch: Partial<Pick<PosCartItem, "discountMode" | "discountValue">>,
+  ) {
+    setBag((prev) =>
+      prev.map((i, idx) => (idx === index ? { ...i, ...patch } : i)),
     );
   }
 
@@ -826,7 +946,13 @@ export function PosClient({
       : whatsAppNumber(success.phone);
     const successLines = allocateDiscount(
       success.items.map((i) => ({
-        amount: i.price * i.quantity,
+        amount:
+          i.price * i.quantity -
+          lineDiscountAmount(
+            i.price * i.quantity,
+            i.discountMode,
+            i.discountValue,
+          ),
         quantity: i.quantity,
         price: i.price,
       })),
@@ -1221,6 +1347,33 @@ export function PosClient({
                           Remove
                         </Button>
                       </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs text-muted-foreground">
+                          Line discount
+                          {(bagLines[index]?.lineDiscount ?? 0) > 0
+                            ? ` · -${inr(bagLines[index].lineDiscount)}`
+                            : ""}
+                        </span>
+                        <DiscountControl
+                          mode={item.discountMode ?? "amount"}
+                          value={
+                            item.discountValue ? String(item.discountValue) : ""
+                          }
+                          onModeChange={(mode) =>
+                            updateBagDiscount(index, { discountMode: mode })
+                          }
+                          onValueChange={(value) => {
+                            const parsed = parseNum(value);
+                            updateBagDiscount(index, {
+                              discountValue:
+                                value === "" || !Number.isFinite(parsed)
+                                  ? 0
+                                  : Math.max(0, parsed),
+                            });
+                          }}
+                          label={`Discount for ${item.name}`}
+                        />
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -1232,8 +1385,14 @@ export function PosClient({
                     <span className="text-muted-foreground">Subtotal</span>
                     <span className="font-medium">{inr(subtotal)}</span>
                   </div>
+                  {lineDiscountTotal > 0 && (
+                    <div className="flex justify-between text-muted-foreground">
+                      <span>Line discounts</span>
+                      <span>-{inr(lineDiscountTotal)}</span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between gap-3">
-                    <span className="text-muted-foreground">Discount</span>
+                    <span className="text-muted-foreground">Extra bill discount</span>
                     <div className="flex items-center gap-2">
                       <ToggleGroup
                         type="single"
@@ -1270,10 +1429,10 @@ export function PosClient({
                       />
                     </div>
                   </div>
-                  {discountAmount > 0 && (
+                  {totalDiscount > 0 && (
                     <div className="flex justify-between text-muted-foreground">
-                      <span>Discount applied</span>
-                      <span>-{inr(discountAmount)}</span>
+                      <span>Total discount</span>
+                      <span>-{inr(totalDiscount)}</span>
                     </div>
                   )}
                   <Separator />
@@ -1581,6 +1740,46 @@ export function PosClient({
                 </div>
               </div>
 
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <Label>Discount for this item</Label>
+                  <p className="text-xs text-muted-foreground">
+                    ₹ is total off this line; % is off the line amount.
+                  </p>
+                </div>
+                <DiscountControl
+                  mode={sheetDiscountMode}
+                  value={sheetDiscountValue}
+                  onModeChange={setSheetDiscountMode}
+                  onValueChange={setSheetDiscountValue}
+                  label="Item discount"
+                />
+              </div>
+              {(() => {
+                const unit = Number.isFinite(parseNum(sheetPrice))
+                  ? Math.round(parseNum(sheetPrice))
+                  : 0;
+                const gross = unit * sheetQty;
+                const off = lineDiscountAmount(
+                  gross,
+                  sheetDiscountMode,
+                  parseNum(sheetDiscountValue),
+                );
+                return off > 0 ? (
+                  <p className="rounded-md border border-dashed p-3 text-sm">
+                    <span className="text-muted-foreground line-through">
+                      {inr(gross)}
+                    </span>{" "}
+                    <span className="font-semibold">{inr(gross - off)}</span>
+                    <span className="text-muted-foreground">
+                      {" "}
+                      · {inr((gross - off) / sheetQty)} each · you save{" "}
+                      {inr(off)}
+                    </span>
+                  </p>
+                ) : null;
+              })()}
+
               <div className="space-y-1.5">
                 <Label htmlFor="pos-sheet-warranty">
                   Warranty (whole bill)
@@ -1614,7 +1813,15 @@ export function PosClient({
                       : `Add to Bag · ${inr(
                           (Number.isFinite(parseNum(sheetPrice))
                             ? Math.round(parseNum(sheetPrice))
-                            : 0) * sheetQty,
+                            : 0) *
+                            sheetQty -
+                            lineDiscountAmount(
+                              (Number.isFinite(parseNum(sheetPrice))
+                                ? Math.round(parseNum(sheetPrice))
+                                : 0) * sheetQty,
+                              sheetDiscountMode,
+                              parseNum(sheetDiscountValue),
+                            ),
                         )}`}
                 </Button>
               </SheetFooter>
