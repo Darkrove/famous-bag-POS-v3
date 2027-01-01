@@ -69,6 +69,17 @@ const TENDER_CHIPS = [500, 1000, 2000, 5000];
 const CUSTOM = "__custom";
 const NONE = "__none";
 
+// Minimal typing for the native BarcodeDetector API (not yet in TS DOM lib).
+interface DetectedBarcode {
+  rawValue?: string;
+}
+interface BarcodeDetectorInstance {
+  detect(source: HTMLVideoElement): Promise<DetectedBarcode[]>;
+}
+interface BarcodeDetectorConstructor {
+  new (options?: { formats?: string[] }): BarcodeDetectorInstance;
+}
+
 function inr(amount: number): string {
   return new Intl.NumberFormat("en-IN", {
     style: "currency",
@@ -192,8 +203,7 @@ export function PosClient({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number | null>(null);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const detectorRef = useRef<any>(null);
+  const detectorRef = useRef<BarcodeDetectorInstance | null>(null);
   const scanningRef = useRef(false);
   const lastScanRef = useRef<{ code: string; at: number }>({ code: "", at: 0 });
   const manualInputRef = useRef<HTMLInputElement | null>(null);
@@ -362,8 +372,9 @@ export function PosClient({
         await video.play().catch(() => undefined);
       }
 
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const Detector = (window as any).BarcodeDetector;
+      const Detector = (
+        window as unknown as { BarcodeDetector: BarcodeDetectorConstructor }
+      ).BarcodeDetector;
       try {
         detectorRef.current = new Detector({
           formats: [
