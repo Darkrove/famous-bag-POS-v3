@@ -40,6 +40,14 @@ only **adds** things; it does not rename, drop or alter existing data:
 - `InvoiceItem.originalPrice` (nullable) and `InvoiceItem.discountAmount`
   (`NOT NULL DEFAULT 0`, migration `20270101180000_pos_line_discount_audit`)
   — internal audit of the original unit price and total discount per line.
+- New table `app_settings` (key/value, migration
+  `20270101200000_app_settings_label`) — shop-wide settings, currently the
+  barcode label/sticker defaults from **Settings → Barcode label / sticker**
+  (preset/custom size, gap, margin, thermal/A4, copies default, show
+  shop name/category/price). Admin saves, all staff read; Product Master
+  label printing loads these defaults and can override per print run.
+  Before this migration runs, label settings fall back to device
+  localStorage, so printing keeps working.
 
 **Discount truth:** per-line discounts (₹ total for the line, or % of the
 line amount) are set in the product sheet after scanning, and can be edited

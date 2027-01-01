@@ -30,10 +30,18 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ean13Bars, generateInternalBarcode, isValidEan13 } from "@/lib/barcode";
+import { generateInternalBarcode, isValidEan13 } from "@/lib/barcode";
+import {
+  clampNum,
+  DEFAULT_LABEL_SETTINGS,
+  LABEL_SETTINGS_STORAGE_KEY,
+  sanitizeLabelSettings,
+  type LabelSettings,
+} from "@/lib/label-settings";
+import { LabelSettingsFields } from "@/components/pos/label-settings-fields";
+import { ProductLabel } from "@/components/pos/product-label";
 import type { PosProduct, PosProductInput } from "@/lib/pos-types";
 
-const SHOP_NAME = "Famous Bag House";
 const NO_DEALER = "__none";
 
 /** Dropdown options from the DB table, keeping a legacy current value selectable. */
@@ -89,90 +97,19 @@ function toForm(p: PosProduct): ProductFormState {
   };
 }
 
-/** EAN-13 bars as SVG rects (consecutive modules merged into one rect). */
-function BarcodeSvg({ code }: { code: string }) {
-  const bars = ean13Bars(code);
-  if (!bars) return null;
-  const quietZone = 9; // modules of white space either side, for scanners
-  const width = bars.length + quietZone * 2;
-  const rects: React.ReactNode[] = [];
-  let runStart: number | null = null;
-  for (let i = 0; i <= bars.length; i++) {
-    const isBar = i < bars.length && bars[i];
-    if (isBar && runStart === null) runStart = i;
-    if (!isBar && runStart !== null) {
-      rects.push(
-        <rect
-          key={runStart}
-          x={runStart + quietZone}
-          y={0}
-          width={i - runStart}
-          height={40}
-          fill="#000"
-        />,
-      );
-      runStart = null;
-    }
-  }
-  return (
-    <svg
-      viewBox={`0 0 ${width} 40`}
-      className="h-[9mm] w-full"
-      preserveAspectRatio="none"
-      shapeRendering="crispEdges"
-      role="img"
-      aria-label={`Barcode ${code}`}
-    >
-      <rect x={0} y={0} width={width} height={40} fill="#fff" />
-      {rects}
-    </svg>
-  );
-}
-
-function ProductLabel({ product }: { product: PosProduct }) {
-  const valid = isValidEan13(product.barcode);
-  return (
-    <div className="pos-label flex h-[30mm] w-[50mm] flex-col items-center justify-between overflow-hidden rounded-sm border border-dashed border-neutral-300 bg-white px-[2mm] py-[1.5mm] text-center text-black">
-      <div className="w-full">
-        <p className="text-[7pt] font-bold uppercase leading-tight tracking-wide">
-          {SHOP_NAME}
-        </p>
-        <p className="line-clamp-2 text-[8pt] font-medium leading-tight">
-          {product.name}
-        </p>
-      </div>
-      {valid ? (
-        <div className="w-full">
-          <BarcodeSvg code={product.barcode} />
-          <p className="font-mono text-[7pt] leading-tight tracking-[0.2em]">
-            {product.barcode}
-          </p>
-        </div>
-      ) : (
-        <p className="break-all font-mono text-[13pt] font-bold leading-tight">
-          {product.barcode}
-        </p>
-      )}
-      <p className="text-[10pt] font-bold leading-tight">
-        {inr.format(product.sellingPrice)}
-        {product.category ? (
-          <span className="ml-2 text-[7pt] font-normal text-neutral-600">
-            {product.category}
-          </span>
-        ) : null}
-      </p>
-    </div>
-  );
-}
-
 export function ProductMasterClient({
   products,
   categories,
   dealers,
+  initialLabelSettings = DEFAULT_LABEL_SETTINGS,
+  labelSettingsSource = "none",
 }: {
   products: PosProduct[];
   categories: string[];
   dealers: string[];
+  /** Saved shop defaults from Settings (DB); overrides here are per print run. */
+  initialLabelSettings?: LabelSettings;
+  labelSettingsSource?: "database" | "none";
 }) {
   const router = useRouter();
   const [rows, setRows] = React.useState<PosProduct[]>(products);
@@ -184,6 +121,24 @@ export function ProductMasterClient({
   const [error, setError] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<string | null>(null);
   const [labelQty, setLabelQty] = React.useState<Record<string, number>>({});
+  const [labelSettings, setLabelSettings] = React.useState<LabelSettings>(initialLabelSettings);
+  const [copiesEach, setCopiesEach] = React.useState(String(initialLabelSettings.copiesDefault));
+  // No saved DB defaults yet: fall back to this device's last used size.
+  React.useEffect(() => {
+    if (labelSettingsSource === "database") return;
+    try {
+      const saved = window.localStorage.getItem(LABEL_SETTINGS_STORAGE_KEY);
+      if (saved) {
+        const parsed = sanitizeLabelSettings(JSON.parse(saved) as Partial<LabelSettings>);
+        setLabelSettings(parsed);
+        setCopiesEach(String(parsed.copiesDefault));
+      }
+    } catch { /* keep defaults */ }
+  }, [labelSettingsSource]);
+  // Cache overrides on this device (fallback only; saved defaults live in Settings).
+  React.useEffect(() => {
+    try { window.localStorage.setItem(LABEL_SETTINGS_STORAGE_KEY, JSON.stringify(labelSettings)); } catch { /* ignore */ }
+  }, [labelSettings]);
   const formRef = React.useRef<HTMLDivElement | null>(null);
 
   // Server data wins whenever the page refreshes.
@@ -358,7 +313,11 @@ export function ProductMasterClient({
       {/* Print: hide the whole app chrome, show only the label sheet. */}
       <style>{`
         @media print {
-          @page { margin: 8mm; }
+          @page {
+            ${labelSettings.mode === "thermal"
+              ? `size: ${labelSettings.widthMm}mm ${labelSettings.heightMm}mm; margin: 0;`
+              : `size: A4; margin: ${labelSettings.marginMm}mm;`}
+          }
           @supports selector(body:has(*)) {
             body *:not(:has(.pos-label-print-area)):not(.pos-label-print-area):not(.pos-label-print-area *) {
               display: none !important;
@@ -378,15 +337,17 @@ export function ProductMasterClient({
           .pos-label-print-area {
             display: flex !important;
             flex-wrap: wrap;
-            gap: 2mm;
+            gap: ${labelSettings.mode === "sheet" ? labelSettings.gapMm : 0}mm;
           }
           .pos-label {
             border-color: transparent !important;
             break-inside: avoid;
             page-break-inside: avoid;
+            ${labelSettings.mode === "thermal" ? "break-after: page; page-break-after: always;" : ""}
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
           }
+          .pos-label:last-child { break-after: auto; page-break-after: auto; }
         }
       `}</style>
 
@@ -718,9 +679,35 @@ export function ProductMasterClient({
 
       <Card>
         <CardHeader>
-          <CardTitle>Print barcode labels (50 × 30 mm)</CardTitle>
+          <CardTitle>Print barcode labels ({labelSettings.widthMm} × {labelSettings.heightMm} mm)</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
+          <div className="rounded-lg border p-4">
+            <p className="mb-4 text-xs text-muted-foreground">
+              {labelSettingsSource === "database"
+                ? "Defaults loaded from Settings → Barcode label / sticker. Changes here apply to this print run only and do not change the saved defaults."
+                : "No saved defaults yet — set them in Settings → Barcode label / sticker. Changes here apply to this print run (cached on this device)."}
+            </p>
+            <LabelSettingsFields
+              settings={labelSettings}
+              onChange={setLabelSettings}
+              previewProduct={labelProducts[0]?.product ?? rows[0]}
+              idPrefix="label"
+              extraCopiesControl={
+                <div className="flex gap-2">
+                  <Input id="label-copies" type="number" min={0} max={MAX_LABELS_PER_PRODUCT} value={copiesEach}
+                    onChange={(e) => setCopiesEach(e.target.value)} className="h-11 py-2.5" aria-label="Copies each" />
+                  <Button type="button" variant="outline" className="shrink-0 px-4 py-2.5"
+                    onClick={() => {
+                      const n = clampNum(Math.floor(Number(copiesEach)), 0, MAX_LABELS_PER_PRODUCT, 1);
+                      setLabelQty(Object.fromEntries(rows.map((p) => [p.id, n])));
+                    }}>
+                    Apply to all
+                  </Button>
+                </div>
+              }
+            />
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             <p className="mr-2 text-sm text-muted-foreground">
               {labelProducts.length} label{labelProducts.length === 1 ? "" : "s"}{" "}
@@ -767,9 +754,9 @@ export function ProductMasterClient({
           </div>
 
           {labelProducts.length > 0 ? (
-            <div className="pos-label-print-area flex flex-wrap gap-[2mm]">
+            <div className="pos-label-print-area flex flex-wrap" style={{ gap: `${labelSettings.gapMm}mm` }}>
               {labelProducts.map(({ key, product }) => (
-                <ProductLabel key={key} product={product} />
+                <ProductLabel key={key} product={product} settings={labelSettings} />
               ))}
             </div>
           ) : (
@@ -778,9 +765,9 @@ export function ProductMasterClient({
             </p>
           )}
           <p className="text-xs text-muted-foreground">
-            Tip: in the print dialog choose the label printer/paper, scale
-            100%, and turn off headers/footers. Test one sheet and scan a label
-            before printing in bulk.
+            Tip: print one test label first and scan it. If it is shifted,
+            check printer paper size matches the sticker size above and scale
+            is 100% with margins None.
           </p>
         </CardContent>
       </Card>

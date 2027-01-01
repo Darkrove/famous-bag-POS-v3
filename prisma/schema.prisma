@@ -206,3 +206,14 @@ model ProductMaster {
   @@index([active])
   @@map("product_master")
 }
+
+// POS v3 app-wide settings (key/value JSON). Additive only: new table,
+// v2 ignores it. Currently stores barcode label/sticker defaults.
+model AppSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+  updatedBy String?
+
+  @@map("app_settings")
+}

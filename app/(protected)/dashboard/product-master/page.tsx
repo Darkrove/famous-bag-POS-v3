@@ -1,6 +1,7 @@
 import { fetchDealers } from "@/actions/manage-dealers";
 import { fetchProducts } from "@/actions/manage-products";
 import { listPosProducts } from "@/actions/pos";
+import { getLabelSettings } from "@/actions/app-settings";
 import LayoutHeader from "@/components/dashboard/header";
 import { ProductMasterClient } from "@/components/pos/product-master-client";
 
@@ -8,10 +9,11 @@ export const metadata = { title: "Product Master | Famous Bag POS v3" };
 export const dynamic = "force-dynamic";
 
 export default async function ProductMasterPage() {
-  const [products, categories, dealers] = await Promise.all([
+  const [products, categories, dealers, labelSettings] = await Promise.all([
     listPosProducts(),
     fetchProducts(),
     fetchDealers(),
+    getLabelSettings(),
   ]);
   return (
     <>
@@ -28,6 +30,8 @@ export default async function ProductMasterPage() {
           products={products.data}
           categories={(categories.data ?? []).map((c) => c.label)}
           dealers={(dealers.data ?? []).map((d) => d.label)}
+          initialLabelSettings={labelSettings.settings}
+          labelSettingsSource={labelSettings.source}
         />
       )}
     </>
