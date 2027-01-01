@@ -251,7 +251,7 @@ const InvoiceTemplate = ({ invoice, invoiceItem, totalSales, me }: InvoiceProps)
           paddingBottom: 4,
         }}
       >
-        <View style={{ flex: 2 }}>
+        <View style={{ flex: 2.4 }}>
           <Text
             style={{
               fontSize: 10,
@@ -323,37 +323,25 @@ const InvoiceTemplate = ({ invoice, invoiceItem, totalSales, me }: InvoiceProps)
             paddingTop: 10,
           }}
         >
-          <View style={{ display: 'flex', flex: 2, flexDirection: 'row' }}>
-            <Text style={{ fontSize: 10, textTransform: 'capitalize' }}>{item.productCategory}</Text>
-            {item.note ? (
-              <Text style={{ textTransform: "uppercase", fontSize: 10, color: "#6b7280", justifyContent: 'center', alignItems: 'center' }}>{" "}({item.note})</Text>
-            ) : null}
+          <View style={{ flex: 2.4, paddingRight: 6 }}>
+            <Text style={{ fontSize: 10 }}>
+              {item.productCategory}
+              {item.note ? ` (${item.note.toUpperCase()})` : ""}
+            </Text>
           </View>
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 0.8 }}>
             <Text style={{ fontSize: 10 }}>{item.code}</Text>
           </View>
           <View style={{ flex: 1 }}>
-            {effectiveLines[index]?.hasDiscount ? (
-              <Text style={{ fontSize: 10 }}>
-                <Text style={{ textDecoration: "line-through", color: "#9ca3af" }}>
-                  Rs. {item.price}
-                </Text>{" "}
-                Rs. {Math.round(effectiveLines[index].effectiveRate)}
-              </Text>
-            ) : (
-              <Text style={{ fontSize: 10 }}>Rs. {item.price}</Text>
-            )}
+            <Text style={{ fontSize: 10 }}>
+              Rs. {Math.round(effectiveLines[index]?.effectiveRate ?? item.price)}
+            </Text>
           </View>
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 0.5 }}>
             <Text style={{ fontSize: 10 }}>{item.quantity}</Text>
           </View>
           <View style={{ flex: 1 }}>
             <Text style={{ fontSize: 10, textAlign: "right" }}>
-              {effectiveLines[index]?.hasDiscount ? (
-                <Text style={{ textDecoration: "line-through", color: "#9ca3af" }}>
-                  Rs. {item.amount}{" "}
-                </Text>
-              ) : null}
               Rs. {effectiveLines[index]?.effectiveAmount ?? item.amount}
             </Text>
           </View>
@@ -374,20 +362,8 @@ const InvoiceTemplate = ({ invoice, invoiceItem, totalSales, me }: InvoiceProps)
             }}
           >
             <Text style={{ fontSize: 10, color: "#6b7280" }}>Subtotal:</Text>
-            <Text style={{ fontSize: 10 }}>Rs. {itemsSubtotal}.00</Text>
+            <Text style={{ fontSize: 10 }}>Rs. {totalSales}.00</Text>
           </View>
-          {discountAmount > 0 ? (
-            <View
-              style={{
-                flexDirection: "row",
-                justifyContent: "space-between",
-                marginBottom: 4,
-              }}
-            >
-              <Text style={{ fontSize: 10, color: "#6b7280" }}>Discount:</Text>
-              <Text style={{ fontSize: 10 }}>-Rs. {discountAmount}.00</Text>
-            </View>
-          ) : null}
           <View
             style={{
               flexDirection: "row",

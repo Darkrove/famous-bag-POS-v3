@@ -155,7 +155,7 @@ const InvoiceLayout = ({ invoice, invoiceItem, canEdit, canDelete }: Props) => {
                   <Link
                     href={createWhatsAppDraftUrl(
                       invoice.customerPhone,
-                      `Dear ${invoice.customerName}, thank you for shopping at Famous Bag House. Invoice #${invoice.id}${discountAmount > 0 ? ` subtotal: ${currencyFormatter.format(itemsSubtotal)}, discount: -${currencyFormatter.format(discountAmount)},` : ""} total: ${currencyFormatter.format(invoice.totalAmount)}. Happy shopping!`,
+                      `Dear ${invoice.customerName}, thank you for shopping at Famous Bag House. Invoice #${invoice.id} total: ${currencyFormatter.format(invoice.totalAmount)}. Happy shopping!`,
                     )}
                     className={buttonVariants({ variant: "secondary" })}
                     target="_blank"
@@ -376,19 +376,8 @@ const InvoiceLayout = ({ invoice, invoiceItem, canEdit, canDelete }: Props) => {
                               Rate
                             </h5>
                             <p className="text-secondary-foreground">
-                              {effectiveLines[index]?.hasDiscount ? (
-                                <>
-                                  <span className="mr-1 line-through opacity-50">
-                                    {currencyFormatter.format(item.price)}
-                                  </span>
-                                  <span className="font-semibold">
-                                    {currencyFormatter.format(
-                                      effectiveLines[index].effectiveRate,
-                                    )}
-                                  </span>
-                                </>
-                              ) : (
-                                currencyFormatter.format(item.price)
+                              {currencyFormatter.format(
+                                effectiveLines[index]?.effectiveRate ?? item.price,
                               )}
                             </p>
                           </div>
@@ -405,17 +394,10 @@ const InvoiceLayout = ({ invoice, invoiceItem, canEdit, canDelete }: Props) => {
                               Total
                             </h5>
                             <p className="text-secondary-foreground sm:text-right">
-                              {effectiveLines[index]?.hasDiscount && (
-                                <span className="mr-1 line-through opacity-50">
-                                  {currencyFormatter.format(item.amount)}
-                                </span>
+                              {currencyFormatter.format(
+                                effectiveLines[index]?.effectiveAmount ??
+                                  item.amount,
                               )}
-                              <span className="font-semibold">
-                                {currencyFormatter.format(
-                                  effectiveLines[index]?.effectiveAmount ??
-                                    item.amount,
-                                )}
-                              </span>
                             </p>
                           </div>
                         </div>
@@ -438,20 +420,9 @@ const InvoiceLayout = ({ invoice, invoiceItem, canEdit, canDelete }: Props) => {
                           Subtotal
                         </dt>
                         <dd className="col-span-2 text-secondary-foreground/50">
-                          {currencyFormatter.format(itemsSubtotal)}
+                          {currencyFormatter.format(invoice.totalAmount)}
                         </dd>
                       </dl>
-
-                      {discountAmount > 0 && (
-                        <dl className="grid gap-x-3 sm:grid-cols-5">
-                          <dt className="col-span-3 font-semibold text-secondary-foreground">
-                            Discount
-                          </dt>
-                          <dd className="col-span-2 text-secondary-foreground/50">
-                            -{currencyFormatter.format(discountAmount)}
-                          </dd>
-                        </dl>
-                      )}
 
                       <dl className="grid gap-x-3 text-right sm:grid-cols-5">
                         <dt className="col-span-3 font-semibold text-secondary-foreground">

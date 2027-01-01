@@ -720,13 +720,8 @@ export function PosClient({
       `Invoice #${success.invoiceId}`,
       ...success.items.map((i, idx) => {
         const line = successLines[idx];
-        return line?.hasDiscount
-          ? `${i.name} x ${i.quantity} — ${inr(line.effectiveAmount)} (was ${inr(line.originalAmount)})`
-          : `${i.name} x ${i.quantity} — ${inr(i.price * i.quantity)}`;
+        return `${i.name} x ${i.quantity} — ${inr(line?.effectiveAmount ?? i.price * i.quantity)}`;
       }),
-      ...(success.discountAmount > 0
-        ? [`Discount: -${inr(success.discountAmount)}`]
-        : []),
       `Total: ${inr(success.total)} (${success.paymentMode})`,
       ...(success.change > 0 ? [`Change returned: ${inr(success.change)}`] : []),
       ...(success.warranty !== "0"
@@ -774,24 +769,11 @@ export function PosClient({
                   <span className="text-muted-foreground">
                     {" "}
                     × {item.quantity}
-                    {successLines[index]?.hasDiscount && (
-                      <>
-                        {" "}
-                        ·{" "}
-                        <span className="line-through">
-                          {inr(item.price)}
-                        </span>{" "}
-                        {inr(successLines[index].effectiveRate)} each
-                      </>
-                    )}
+                    
                   </span>
                 </span>
                 <span className="font-medium">
-                  {successLines[index]?.hasDiscount && (
-                    <span className="mr-1 font-normal text-muted-foreground line-through">
-                      {inr(item.price * item.quantity)}
-                    </span>
-                  )}
+                  
                   {inr(
                     successLines[index]?.effectiveAmount ??
                       item.price * item.quantity,
@@ -799,12 +781,6 @@ export function PosClient({
                 </span>
               </li>
             ))}
-            {success.discountAmount > 0 && (
-              <li className="flex items-center justify-between gap-3 p-3 text-sm text-muted-foreground">
-                <span>Discount</span>
-                <span>-{inr(success.discountAmount)}</span>
-              </li>
-            )}
           </ul>
 
           <div className="flex flex-col gap-2 sm:flex-row">
