@@ -60,11 +60,51 @@ export async function upsertPosProduct(
   if (input.sellingPrice < 0 || input.stockQty < 0)
     return { status: "error", message: "Price and stock cannot be negative." };
   try {
+    // Category/dealer must come from the existing Products/Dealers tables
+    // (dropdowns in the UI). Legacy values already saved on this product are
+    // allowed unchanged so editing old rows never breaks.
+    const [categoryRows, dealerRows, existing] = await Promise.all([
+      db.product.findMany({ select: { label: true } }),
+      db.dealer.findMany({ select: { label: true } }),
+      input.id
+        ? db.productMaster.findUnique({
+            where: { id: input.id },
+            select: { category: true, dealerCode: true },
+          })
+        : Promise.resolve(null),
+    ]);
+    const canonical = (rows: { label: string }[], value: string) =>
+      rows.find((r) => r.label.toLowerCase() === value.trim().toLowerCase())
+        ?.label;
+    const category =
+      canonical(categoryRows, input.category) ??
+      (existing && existing.category === input.category.trim()
+        ? existing.category
+        : null);
+    if (!category)
+      return {
+        status: "error",
+        message:
+          "Select a product type / category from the dropdown. Add new categories in Products (admin) first.",
+      };
+    const dealerInput = input.dealerCode.trim();
+    const dealerCode = !dealerInput
+      ? ""
+      : (canonical(dealerRows, dealerInput) ??
+        (existing && existing.dealerCode === dealerInput
+          ? existing.dealerCode
+          : null));
+    if (dealerCode === null)
+      return {
+        status: "error",
+        message:
+          "Select a dealer from the dropdown. Add new dealers in Dealers (admin) first.",
+      };
     const data = {
       barcode,
       name: input.name.trim(),
-      category: input.category.trim(),
-      dealerCode: input.dealerCode.trim(),
+      category,
+      dealerCode,
       purchaseCode: input.purchaseCode.trim().toUpperCase(),
       sellingPrice: Math.round(input.sellingPrice),
       stockQty: Math.round(input.stockQty),

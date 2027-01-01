@@ -10,6 +10,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import {
   Table,
@@ -23,6 +30,13 @@ import { ean13Bars, generateInternalBarcode, isValidEan13 } from "@/lib/barcode"
 import type { PosProduct, PosProductInput } from "@/lib/pos-types";
 
 const SHOP_NAME = "Famous Bag House";
+const NO_DEALER = "__none";
+
+/** Dropdown options from the DB table, keeping a legacy current value selectable. */
+function withCurrent(options: string[], current: string): string[] {
+  const value = current.trim();
+  return value && !options.includes(value) ? [...options, value] : options;
+}
 const MAX_LABELS_PER_PRODUCT = 200;
 
 const inr = new Intl.NumberFormat("en-IN", {
@@ -451,35 +465,56 @@ export function ProductMasterClient({
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="pm-category">Category *</Label>
-                  <Input
-                    id="pm-category"
-                    value={form.category}
-                    onChange={(e) => patchForm({ category: e.target.value })}
-                    list="pm-categories"
-                    placeholder="e.g. Trolley Bag"
-                  />
-                  <datalist id="pm-categories">
-                    {categories.map((c) => (
-                      <option key={c} value={c} />
-                    ))}
-                  </datalist>
+                  <Label htmlFor="pm-category">Product type / category *</Label>
+                  <Select
+                    value={form.category || undefined}
+                    onValueChange={(category) => patchForm({ category })}
+                  >
+                    <SelectTrigger id="pm-category">
+                      <SelectValue placeholder="Select product type / category" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {withCurrent(categories, form.category).map((c) => (
+                        <SelectItem key={c} value={c}>
+                          {c}
+                          {categories.includes(c) ? "" : " (existing value)"}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    {categories.length === 0
+                      ? "No categories found — add them first in Products (admin)."
+                      : "From the Products table. Add new categories in Products (admin)."}
+                  </p>
                 </div>
 
                 <div className="space-y-2">
                   <Label htmlFor="pm-dealer">Dealer</Label>
-                  <Input
-                    id="pm-dealer"
-                    value={form.dealerCode}
-                    onChange={(e) => patchForm({ dealerCode: e.target.value })}
-                    list="pm-dealers"
-                    placeholder="Dealer name/code"
-                  />
-                  <datalist id="pm-dealers">
-                    {dealers.map((d) => (
-                      <option key={d} value={d} />
-                    ))}
-                  </datalist>
+                  <Select
+                    value={form.dealerCode || NO_DEALER}
+                    onValueChange={(dealerCode) =>
+                      patchForm({
+                        dealerCode: dealerCode === NO_DEALER ? "" : dealerCode,
+                      })
+                    }
+                  >
+                    <SelectTrigger id="pm-dealer">
+                      <SelectValue placeholder="Select dealer" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NO_DEALER}>No dealer</SelectItem>
+                      {withCurrent(dealers, form.dealerCode).map((d) => (
+                        <SelectItem key={d} value={d}>
+                          {d}
+                          {dealers.includes(d) ? "" : " (existing value)"}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    From the Dealers table. Add new dealers in Dealers (admin).
+                  </p>
                 </div>
 
                 <div className="space-y-2">

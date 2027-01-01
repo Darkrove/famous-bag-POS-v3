@@ -67,7 +67,6 @@ const WARRANTY_OPTIONS = [
 
 const PAYMENT_MODES = ["Cash", "Online", "Card", "Cheque"];
 const TENDER_CHIPS = [500, 1000, 2000, 5000];
-const CUSTOM = "__custom";
 const NONE = "__none";
 
 // Minimal typing for the native BarcodeDetector API (not yet in TS DOM lib).
@@ -142,9 +141,7 @@ interface QuickAddForm {
   barcode: string;
   name: string;
   category: string;
-  customCategory: string;
   dealer: string;
-  customDealer: string;
   purchaseCode: string;
   price: string;
   stock: string;
@@ -154,9 +151,7 @@ const EMPTY_QUICK: QuickAddForm = {
   barcode: "",
   name: "",
   category: "",
-  customCategory: "",
   dealer: NONE,
-  customDealer: "",
   purchaseCode: "",
   price: "",
   stock: "1",
@@ -539,16 +534,8 @@ export function PosClient({
 
   async function submitQuickAdd(event: React.FormEvent) {
     event.preventDefault();
-    const category =
-      quick.category === CUSTOM
-        ? quick.customCategory.trim()
-        : quick.category.trim();
-    const dealer =
-      quick.dealer === CUSTOM
-        ? quick.customDealer.trim()
-        : quick.dealer === NONE
-          ? ""
-          : quick.dealer.trim();
+    const category = quick.category.trim();
+    const dealer = quick.dealer === NONE ? "" : quick.dealer.trim();
     const price = parseNum(quick.price);
     const stock = parseNum(quick.stock);
 
@@ -1450,7 +1437,7 @@ export function PosClient({
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="pos-quick-category">Category *</Label>
+                <Label htmlFor="pos-quick-category">Product type / category *</Label>
                 <Select
                   value={quick.category}
                   onValueChange={(value) =>
@@ -1458,7 +1445,7 @@ export function PosClient({
                   }
                 >
                   <SelectTrigger id="pos-quick-category">
-                    <SelectValue placeholder="Select category" />
+                    <SelectValue placeholder="Select product type / category" />
                   </SelectTrigger>
                   <SelectContent>
                     {categories.map((category) => (
@@ -1466,24 +1453,13 @@ export function PosClient({
                         {category}
                       </SelectItem>
                     ))}
-                    <SelectItem value={CUSTOM}>Other (type below)</SelectItem>
                   </SelectContent>
                 </Select>
-                {quick.category === CUSTOM && (
-                  <Input
-                    value={quick.customCategory}
-                    onChange={(e) =>
-                      setQuick((q) => ({
-                        ...q,
-                        customCategory: e.target.value,
-                      }))
-                    }
-                    placeholder="Type category"
-                    autoComplete="off"
-                    aria-label="Custom category"
-                  />
-                )}
               </div>
+              <p className="text-xs text-muted-foreground sm:col-span-2">
+                Categories and dealers come from the Products / Dealers tables —
+                add new ones there first.
+              </p>
               <div className="space-y-1.5">
                 <Label htmlFor="pos-quick-dealer">Dealer</Label>
                 <Select
@@ -1502,20 +1478,8 @@ export function PosClient({
                         {dealer}
                       </SelectItem>
                     ))}
-                    <SelectItem value={CUSTOM}>Other (type below)</SelectItem>
                   </SelectContent>
                 </Select>
-                {quick.dealer === CUSTOM && (
-                  <Input
-                    value={quick.customDealer}
-                    onChange={(e) =>
-                      setQuick((q) => ({ ...q, customDealer: e.target.value }))
-                    }
-                    placeholder="Type dealer"
-                    autoComplete="off"
-                    aria-label="Custom dealer"
-                  />
-                )}
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="pos-quick-code">Purchase code</Label>
