@@ -91,6 +91,7 @@ Most values are copied from the v2 project; only the URLs change.
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | Copy from v2 (required by env validation, inherited from the template) |
 | `RESEND_API_KEY` | Copy from v2 (magic-link email) |
 | `ALLOWED_SIGNIN_EMAILS` | Optional; copy from v2 if set there |
+| `BOOTSTRAP_ADMIN_EMAIL` | **Set this on a new/separate database** — owner's email, e.g. `samaralishaikh212@gmail.com`. That account may register without an invitation and is ensured `ADMIN` (see "First sign-in on a new database" below) |
 | `NEXT_PUBLIC_APP_URL` | The **new v3 domain**, e.g. `https://famous-bag-pos-v3.vercel.app` |
 | `AUTH_URL` / `NEXTAUTH_URL` | The **new v3 domain** (same value as `NEXT_PUBLIC_APP_URL`) |
 
@@ -132,6 +133,37 @@ npx prisma migrate deploy
    project from bag-bee-v2; do not reuse the v2 project).
 2. Add the environment variables from step 1.
 3. Deploy. Framework preset: Next.js; no custom build command needed.
+
+### First sign-in on a new (separate) database
+
+If v3 points at a **different, fresh database** instead of the shared v2
+one, registration being invite-only would lock everyone out: no user
+exists yet who could send the first invitation. Two bootstrap rules
+prevent that:
+
+1. **`BOOTSTRAP_ADMIN_EMAIL`** — set it in Vercel to the owner's email
+   (e.g. `BOOTSTRAP_ADMIN_EMAIL=samaralishaikh212@gmail.com`), redeploy,
+   and sign in with Google using that email. The account is created
+   without an invitation and granted `ADMIN`. Afterwards you can remove
+   the variable (keeping it is harmless — it only re-promotes that one
+   account to `ADMIN` on sign-in — but removing it is tighter).
+2. **Empty User table fallback** — even without the variable, if the
+   `users` table is completely empty, the first account to register is
+   allowed and promoted to `ADMIN`. As soon as one user exists, strict
+   invite-only registration applies again, so existing databases are
+   unaffected.
+
+For a fresh database, first create the schema by running **all**
+migrations against it (not just the v3 one):
+
+```bash
+# .env DATABASE_URL / DIRECT_URL pointing at the NEW database
+npx prisma migrate deploy
+```
+
+Then deploy with `BOOTSTRAP_ADMIN_EMAIL` set and sign in. From Admin →
+Users you can then invite staff as usual. Note a separate database means
+v3 invoices/users/products are **not** shared with v2.
 
 ### 5. Test on a few products first
 

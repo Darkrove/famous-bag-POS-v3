@@ -41,3 +41,38 @@ export function isEmailAllowlistedForRegistration(
   if (!normalized) return false;
   return parseAllowedSigninEmails(raw).has(normalized);
 }
+
+/**
+ * Bootstrap admin for a fresh database.
+ *
+ * Invite-only registration has a chicken-and-egg problem on a brand-new
+ * database: nobody exists yet who could send the first invitation. Setting
+ *
+ *   BOOTSTRAP_ADMIN_EMAIL=owner@example.com
+ *
+ * lets exactly that email register (and sign in) without an invitation,
+ * and ensures its account has the ADMIN role. It is checked before the
+ * allowlist/invite rules in `auth.ts`. Once the owner is in, the variable
+ * can be removed; keeping it is also safe and self-healing (it re-promotes
+ * that one account to ADMIN on sign-in if its role was ever changed), but
+ * removing it is the tighter long-term setting.
+ *
+ * Separately, if the User table is completely empty, the first account to
+ * register is allowed and promoted to ADMIN even without this variable
+ * (see `auth.ts`). On a database that already has users, neither rule
+ * opens registration to anyone else.
+ */
+export function getBootstrapAdminEmail(
+  raw: string | null | undefined = process.env.BOOTSTRAP_ADMIN_EMAIL,
+) {
+  return normalizeEmail(raw);
+}
+
+export function isBootstrapAdminEmail(
+  email: string | null | undefined,
+  raw?: string | null,
+) {
+  const normalized = normalizeEmail(email);
+  if (!normalized) return false;
+  return normalized === getBootstrapAdminEmail(raw);
+}

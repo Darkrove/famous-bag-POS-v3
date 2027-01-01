@@ -16,6 +16,10 @@ export const env = createEnv({
     // Optional, comma-separated emails allowed to register a new account.
     // Existing users can always sign in without being listed here.
     ALLOWED_SIGNIN_EMAILS: z.string().optional(),
+    // Optional single email allowed to register without an invitation and
+    // ensured the ADMIN role — bootstraps the first admin on a fresh
+    // database. See lib/signin-allowlist.ts.
+    BOOTSTRAP_ADMIN_EMAIL: z.string().optional(),
   },
   client: {
     NEXT_PUBLIC_APP_URL: z.string().min(1),
@@ -30,6 +34,7 @@ export const env = createEnv({
     DATABASE_URL: process.env.DATABASE_URL,
     RESEND_API_KEY: process.env.RESEND_API_KEY,
     ALLOWED_SIGNIN_EMAILS: process.env.ALLOWED_SIGNIN_EMAILS,
+    BOOTSTRAP_ADMIN_EMAIL: process.env.BOOTSTRAP_ADMIN_EMAIL,
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
   },
 })
